@@ -3,7 +3,7 @@ const SUPABASE_KEY = 'sb_publishable_gb5HDXCWyo4MD0ipTRiTiA_jdWFX8AR';
 const BUCKET = 'fotos-intervenciones';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
-let user = null, items = [];
+let user = null, items = [], resultados = [];
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 
@@ -34,11 +34,12 @@ $('fLogin').addEventListener('submit', async e => {
 $('salir').addEventListener('click', () => sb.auth.signOut());
 
 function tab(n) {
-  $('tNueva').classList.toggle('on', n === 'n'); $('tLista').classList.toggle('on', n === 'l');
-  $('fNueva').classList.toggle('hidden', n !== 'n'); $('vLista').classList.toggle('hidden', n !== 'l');
+  $('tNueva').classList.toggle('on', n === 'n'); $('tBuscar').classList.toggle('on', n === 'b'); $('tLista').classList.toggle('on', n === 'l');
+  $('fNueva').classList.toggle('hidden', n !== 'n'); $('vBuscar').classList.toggle('hidden', n !== 'b'); $('vLista').classList.toggle('hidden', n !== 'l');
   if (n === 'l') cargar();
 }
 $('tNueva').onclick = () => tab('n');
+$('tBuscar').onclick = () => tab('b');
 $('tLista').onclick = () => tab('l');
 
 // Reduce fotos antes de subirlas (máx 1600px, JPEG 0.8)
@@ -92,11 +93,15 @@ async function cargar() {
   items = data; pintar();
 }
 
-async function pintar() {
+function pintar() {
   const q = $('filtro').value.trim().toLowerCase();
   const vis = items.filter(i => !q || [i.ot, i.ubicacion, i.n_activo, i.tipo_equipo, i.descripcion_averia].join(' ').toLowerCase().includes(q));
-  if (!vis.length) { $('lista').innerHTML = '<p>No hay intervenciones.</p>'; return; }
-  $('lista').innerHTML = vis.map(i => `
+  return render(vis, $('lista'));
+}
+
+async function render(vis, cont) {
+  if (!vis.length) { cont.innerHTML = '<p>No hay intervenciones.</p>'; return; }
+  cont.innerHTML = vis.map(i => `
     <div class="card item" data-id="${i.id}">
       <h3>OT ${esc(i.ot)} · ${esc(i.tipo_equipo)} <span class="badge ${esc(i.estado)}">${esc(i.estado)}</span></h3>
       <div class="meta">${esc(i.fecha)} · ${esc(i.ubicacion)} · Activo ${esc(i.n_activo)}</div>
@@ -106,7 +111,7 @@ async function pintar() {
       <div class="thumbs" data-fotos='${esc(JSON.stringify(i.fotos || []))}'></div>
       <button class="del">Eliminar</button>
     </div>`).join('');
-  for (const box of document.querySelectorAll('.thumbs')) {
+  for (const box of cont.querySelectorAll('.thumbs')) {
     const paths = JSON.parse(box.dataset.fotos);
     if (!paths.length) continue;
     const { data } = await sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
@@ -114,15 +119,36 @@ async function pintar() {
   }
 }
 $('filtro').addEventListener('input', pintar);
-$('lista').addEventListener('click', async e => {
+
+async function borrar(e, cont) {
   if (!e.target.classList.contains('del')) return;
   const card = e.target.closest('.item');
   if (!confirm('¿Eliminar esta intervención?')) return;
-  const it = items.find(x => x.id === card.dataset.id);
+  const id = card.dataset.id;
+  const it = items.find(x => x.id === id) || resultados.find(x => x.id === id);
   if (it?.fotos?.length) await sb.storage.from(BUCKET).remove(it.fotos);
-  const { error } = await sb.from('intervenciones').delete().eq('id', card.dataset.id);
+  const { error } = await sb.from('intervenciones').delete().eq('id', id);
   if (error) return alert(error.message);
-  items = items.filter(x => x.id !== card.dataset.id); pintar();
+  items = items.filter(x => x.id !== id); resultados = resultados.filter(x => x.id !== id);
+  card.remove();
+}
+$('lista').addEventListener('click', e => borrar(e));
+$('resultados').addEventListener('click', e => borrar(e));
+
+// Búsqueda por nº de activo y/o tipo de equipo; más reciente primero
+$('fBuscar').addEventListener('submit', async e => {
+  e.preventDefault();
+  const activo = $('bActivo').value.trim(), tipo = $('bTipo').value, msg = $('bMsg');
+  if (!activo && !tipo) { msg.className = 'msg err'; msg.textContent = 'Indica un nº de activo o un tipo de equipo.'; return; }
+  msg.className = 'msg'; msg.textContent = 'Buscando…'; $('resultados').innerHTML = '';
+  let q = sb.from('intervenciones').select('*');
+  if (activo) q = q.eq('n_activo', +activo);
+  if (tipo) q = q.eq('tipo_equipo', tipo);
+  const { data, error } = await q.order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(500);
+  if (error) { msg.className = 'msg err'; msg.textContent = error.message; return; }
+  resultados = data;
+  msg.textContent = `${data.length} intervención(es) encontradas, de más reciente a más antigua.`;
+  render(data, $('resultados'));
 });
 
 init();

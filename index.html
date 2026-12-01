@@ -24,7 +24,7 @@
   </section>
 
   <section id="app" class="hidden">
-    <div class="tabs"><button id="tNueva" class="on">Nueva</button><button id="tLista">Historial</button></div>
+    <div class="tabs"><button id="tNueva" class="on">Nueva</button><button id="tBuscar">Buscar</button><button id="tLista">Historial</button></div>
 
     <form id="fNueva" class="card">
       <label>Fecha<input type="date" id="fecha" required></label>
@@ -49,6 +49,22 @@
       <button class="primary" type="submit" id="guardar">Guardar intervención</button>
       <div id="msg" class="msg"></div>
     </form>
+
+    <div id="vBuscar" class="hidden">
+      <form id="fBuscar" class="card">
+        <label>Nº Activo<input type="number" id="bActivo" inputmode="numeric" min="0"></label>
+        <label>Tipo de equipo
+          <select id="bTipo">
+            <option value="">Todos</option>
+            <option>Autocompactador</option><option>Estático</option><option>Volteador</option><option>Cinta</option>
+            <option>Prensa contínua</option><option>Prensa Vertical</option><option>Chafacajas</option><option>Compactador tornillo</option>
+          </select>
+        </label>
+        <button class="primary" type="submit">Buscar</button>
+        <div id="bMsg" class="msg"></div>
+      </form>
+      <div id="resultados"></div>
+    </div>
 
     <div id="vLista" class="hidden">
       <input id="filtro" type="search" placeholder="Buscar por OT, ubicación, activo…">
