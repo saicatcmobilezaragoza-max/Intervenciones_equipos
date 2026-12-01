@@ -340,9 +340,11 @@ async function cargarHistorial() {
   items = data; pintarHistorial();
 }
 function pintarHistorial() {
+  render(items.filter(coincideHistorial), $('lista'));
+}
+function coincideHistorial(i) {
   const q = norm($('filtro').value), t = $('hTipo').value;
-  const vis = items.filter(i => (!t || i.tipo_equipo === t) && (!q || norm([i.ot, i.ubicacion, i.n_activo, i.tipo_equipo, i.descripcion_averia].join(' ')).includes(q)));
-  render(vis, $('lista'));
+  return (!t || i.tipo_equipo === t) && (!q || norm([i.ot, i.ubicacion, i.n_activo, i.tipo_equipo, i.descripcion_averia].join(' ')).includes(q));
 }
 $('filtro').addEventListener('input', pintarHistorial);
 $('hTipo').addEventListener('change', pintarHistorial);
@@ -350,7 +352,7 @@ $('hTipo').addEventListener('change', pintarHistorial);
 /* ---------- Buscar (activo y/o tipo; más reciente primero) ---------- */
 async function buscar() {
   const activo = $('bActivo').value.trim(), tipo = $('bTipo').value, msg = $('bMsg');
-  $('bEquipo').innerHTML = ''; $('resultados').innerHTML = '';
+  $('bEquipo').innerHTML = ''; $('resultados').innerHTML = ''; $('bExport').classList.add('hidden'); $('bExpMsg').textContent = '';
   if (!activo && !tipo) { msg.className = 'msg err'; msg.textContent = 'Indica un nº de activo o un tipo de equipo.'; return; }
   msg.className = 'msg'; msg.textContent = 'Buscando…';
   let q = sb.from('intervenciones').select('*');
@@ -362,6 +364,7 @@ async function buscar() {
   msg.textContent = `${data.length} intervención(es), de más reciente a más antigua.`;
   const eq = activo && buscarEquipo(activo);
   if (eq) $('bEquipo').innerHTML = `<div class="eqcard"><b>${esc(eq.tipo_equipo)} · ${esc(eq.n_activo)}</b><br>${esc([eq.marca, eq.modelo].filter(Boolean).join(' '))}${eq.n_serie ? ' · S/N ' + esc(eq.n_serie) : ''}${eq.anio ? ' · ' + esc(eq.anio) : ''}${eq.harting ? ' · Harting: ' + esc(eq.harting) : ''}<br>Ubicación: ${esc(eq.ubicacion_actual || '—')} (${esc(eq.ubicacion_fecha)})</div>`;
+  $('bExport').classList.toggle('hidden', !data.length);
   render(data, $('resultados'));
 }
 $('fBuscar').addEventListener('submit', e => { e.preventDefault(); buscar(); });
@@ -501,6 +504,88 @@ $('fEquipo').addEventListener('submit', async e => {
     msg.textContent = err.code === '23505' ? 'Ya existe un equipo con ese Nº de activo.' : 'Error: ' + (err.message || err);
   } finally { btn.disabled = false; }
 });
+
+/* ---------- Exportar a Excel (sin fotografías) ---------- */
+const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+function cargarXLSX() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = XLSX_URL;
+    s.onload = () => res(window.XLSX);
+    s.onerror = () => rej(new Error('No se pudo cargar el generador de Excel. Comprueba la conexión.'));
+    document.head.appendChild(s);
+  });
+}
+async function traerTodo(tabla, cols, orden) {
+  const out = [];
+  for (let d = 0; ; d += 1000) {
+    let q = sb.from(tabla).select(cols);
+    for (const [c, asc] of orden) q = q.order(c, { ascending: asc });
+    const { data, error } = await conTimeout(q.range(d, d + 999));
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  return out;
+}
+function descargarXlsx(hoja, filas, archivo) {
+  const ws = XLSX.utils.json_to_sheet(filas);
+  const cols = Object.keys(filas[0]);
+  ws['!cols'] = cols.map(c => ({ wch: Math.min(60, Math.max(c.length, ...filas.map(f => String(f[c] ?? '').length)) + 2) }));
+  ws['!autofilter'] = { ref: ws['!ref'] };
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, hoja);
+  XLSX.writeFile(wb, archivo);
+}
+async function exportar(btn, msgEl, tarea) {
+  btn.disabled = true; msgEl.className = 'msg'; msgEl.textContent = 'Preparando Excel…';
+  try {
+    await cargarXLSX();
+    const n = await tarea();
+    msgEl.className = n ? 'msg okk' : 'msg err';
+    msgEl.textContent = n ? `Excel descargado ✔ (${n} filas)` : 'No hay datos que exportar.';
+  } catch (err) { msgEl.className = 'msg err'; msgEl.textContent = 'Error: ' + (err.message || err); }
+  finally { btn.disabled = false; }
+}
+const filaHistorial = i => ({
+  'Fecha': i.fecha, 'OT': i.ot, 'Nº Activo': i.n_activo, 'Tipo de equipo': i.tipo_equipo, 'Ubicación': i.ubicacion,
+  'Descripción avería': i.descripcion_averia, 'Reparación': i.reparacion || '', 'Estado': i.estado, 'Observaciones': i.observaciones || ''
+});
+
+// Listado de equipos, indicando si tienen una avería activa (intervención no reparada)
+$('eExport').addEventListener('click', () => exportar($('eExport'), $('eExpMsg'), async () => {
+  const eqs = await traerTodo('equipos', '*', [['tipo_equipo', true], ['n_activo', true]]);
+  const ints = await traerTodo('intervenciones', 'n_activo,estado,ot,fecha,descripcion_averia', [['fecha', false]]);
+  const filas = eqs.map(e => {
+    const propias = ints.filter(i => norm(i.n_activo) === norm(e.n_activo));
+    const abiertas = propias.filter(i => i.estado !== 'Reparado');
+    return {
+      'Tipo de equipo': e.tipo_equipo, 'Nº Activo': e.n_activo, 'Marca': e.marca || '', 'Modelo': e.modelo || '',
+      'Nº Serie': e.n_serie || '', 'Año': e.anio || '', 'Harting': e.harting || '',
+      'Ubicación actual': e.ubicacion_actual || '', 'Fecha ubicación': e.ubicacion_fecha || '',
+      'Avería activa': abiertas.length ? 'Sí' : 'No', 'Intervenciones abiertas': abiertas.length,
+      'Detalle avería activa': abiertas.map(i => `OT ${i.ot} (${i.fecha}): ${i.descripcion_averia}`).join(' | '),
+      'Total intervenciones': propias.length
+    };
+  });
+  if (filas.length) descargarXlsx('Equipos', filas, `equipos_${today()}.xlsx`);
+  return filas.length;
+}));
+
+// Historial de intervenciones (respeta el tipo y el texto de búsqueda que haya en pantalla)
+$('hExport').addEventListener('click', () => exportar($('hExport'), $('hExpMsg'), async () => {
+  const todas = await traerTodo('intervenciones', '*', [['fecha', false], ['created_at', false]]);
+  const filas = todas.filter(coincideHistorial).map(filaHistorial);
+  if (filas.length) descargarXlsx('Historial', filas, `historial_${today()}.xlsx`);
+  return filas.length;
+}));
+
+// Resultados de la búsqueda actual (p. ej. el historial de un equipo)
+$('bExportBtn').addEventListener('click', () => exportar($('bExportBtn'), $('bExpMsg'), async () => {
+  const filas = resultados.map(filaHistorial);
+  const ref = ($('bActivo').value.trim() || $('bTipo').value || 'busqueda').replace(/[^\w-]+/g, '_');
+  if (filas.length) descargarXlsx('Historial', filas, `historial_${ref}_${today()}.xlsx`);
+  return filas.length;
+}));
 
 // Botones «Hacer foto» (cámara) y «Añadir foto/archivo» (galería o archivos)
 document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => $(b.dataset.open).click()));

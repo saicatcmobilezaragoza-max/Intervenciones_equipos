@@ -87,6 +87,7 @@
         <div id="bMsg" class="msg"></div>
       </form>
       <div id="bEquipo"></div>
+      <div id="bExport" class="hidden"><button class="secondary" id="bExportBtn" type="button">⬇️ Exportar resultados a Excel</button><div id="bExpMsg" class="msg"></div></div>
       <div id="resultados"></div>
     </div>
 
@@ -96,6 +97,8 @@
         <h2>Historial</h2>
         <select id="hTipo"></select>
         <input id="filtro" type="search" placeholder="Buscar por OT, ubicación, activo…">
+        <button class="secondary" id="hExport" type="button">⬇️ Exportar historial a Excel</button>
+        <div id="hExpMsg" class="msg"></div>
       </div>
       <div id="lista"></div>
     </div>
@@ -106,6 +109,8 @@
         <div class="card">
           <h2>Equipos</h2>
           <button class="primary" id="eNuevo" type="button">+ Dar de alta un equipo</button>
+          <button class="secondary" id="eExport" type="button">⬇️ Exportar equipos a Excel</button>
+          <div id="eExpMsg" class="msg"></div>
           <select id="eFiltroTipo"></select>
           <input id="eFiltro" type="search" placeholder="Buscar por activo, marca, modelo, serie, ubicación…">
         </div>
