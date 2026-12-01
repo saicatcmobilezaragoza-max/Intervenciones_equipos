@@ -93,20 +93,28 @@ $('eTipo').addEventListener('change', async () => {
 });
 
 /* ---------- Fotos ---------- */
+const MAX_BYTES = 250 * 1024;            // objetivo por foto
+const PASOS = [[1280, 0.72], [1280, 0.6], [1024, 0.55], [800, 0.5]];
 async function comprimir(file) {
   try {
     const bmp = await createImageBitmap(file);
-    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
+    let mejor = null;
+    for (const [dim, q] of PASOS) {
+      const k = Math.min(1, dim / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+      if (!mejor || blob.size < mejor.size) mejor = blob;
+      if (blob.size <= MAX_BYTES) break;
+    }
+    return mejor.size < file.size ? mejor : file;
   } catch { return file; }
 }
-async function subirFotos(files, carpeta) {
+async function subirFotos(files, carpeta, yaComprimidas) {
   const paths = [];
   for (const f of files) {
-    const blob = await comprimir(f);
+    const blob = yaComprimidas ? f : await comprimir(f);
     const path = `${user.id}/${carpeta}${crypto.randomUUID()}.jpg`;
     const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
     if (error) throw error;
@@ -222,13 +230,14 @@ async function buscar() {
   resultados = data;
   msg.textContent = `${data.length} intervención(es), de más reciente a más antigua.`;
   const eq = activo && buscarEquipo(activo);
-  if (eq) $('bEquipo').innerHTML = `<div class="eqcard"><b>${esc(eq.tipo_equipo)} · ${esc(eq.n_activo)}</b><br>${esc([eq.marca, eq.modelo].filter(Boolean).join(' '))}${eq.n_serie ? ' · S/N ' + esc(eq.n_serie) : ''}${eq.anio ? ' · ' + esc(eq.anio) : ''}<br>Ubicación: ${esc(eq.ubicacion_actual || '—')} (${esc(eq.ubicacion_fecha)})</div>`;
+  if (eq) $('bEquipo').innerHTML = `<div class="eqcard"><b>${esc(eq.tipo_equipo)} · ${esc(eq.n_activo)}</b><br>${esc([eq.marca, eq.modelo].filter(Boolean).join(' '))}${eq.n_serie ? ' · S/N ' + esc(eq.n_serie) : ''}${eq.anio ? ' · ' + esc(eq.anio) : ''}${eq.harting ? ' · Harting: ' + esc(eq.harting) : ''}<br>Ubicación: ${esc(eq.ubicacion_actual || '—')} (${esc(eq.ubicacion_fecha)})</div>`;
   render(data, $('resultados'));
 }
 $('fBuscar').addEventListener('submit', e => { e.preventDefault(); buscar(); });
 
 /* ---------- Equipos ---------- */
-let editando = null, fotosEquipo = [], fotosQuitadas = [], fechaTocada = false;
+let editando = null, fotosEquipo = [], fotosQuitadas = [], fechaTocada = false, nuevasFotos = [];
+const MAX_FOTOS = 12;
 
 async function cargarEquipos(silencioso) {
   if (!silencioso) $('equiposLista').innerHTML = '<p>Cargando…</p>';
@@ -247,7 +256,7 @@ async function pintarEquipos() {
   c.innerHTML = vis.map(e => `
     <div class="card item" data-id="${e.id}">
       <h3>${esc(e.tipo_equipo)} · ${esc(e.n_activo)}</h3>
-      <div class="meta">${esc([e.marca, e.modelo].filter(Boolean).join(' ') || 'Sin marca/modelo')}${e.n_serie ? ' · S/N ' + esc(e.n_serie) : ''}${e.anio ? ' · ' + esc(e.anio) : ''}</div>
+      <div class="meta">${esc([e.marca, e.modelo].filter(Boolean).join(' ') || 'Sin marca/modelo')}${e.n_serie ? ' · S/N ' + esc(e.n_serie) : ''}${e.anio ? ' · ' + esc(e.anio) : ''}${e.harting ? ' · Harting: ' + esc(e.harting) : ''}</div>
       <p><b>Ubicación:</b> ${esc(e.ubicacion_actual || '—')} <span class="meta">(desde ${esc(e.ubicacion_fecha)})</span></p>
       ${thumbs(e.fotos)}
       <div class="actions">
@@ -278,18 +287,43 @@ $('equiposLista').addEventListener('click', async e => {
 function cerrarFormEquipo() { $('fEquipo').classList.add('hidden'); $('eLista').classList.remove('hidden'); editando = null; }
 function abrirFormEquipo(eq) {
   editando = eq || null; fotosEquipo = [...(eq?.fotos || [])]; fotosQuitadas = []; fechaTocada = false;
-  $('fEquipo').reset(); $('ePrev').innerHTML = ''; $('eMsg').textContent = '';
+  nuevasFotos.forEach(f => URL.revokeObjectURL(f.url)); nuevasFotos = [];
+  $('fEquipo').reset(); $('ePrev').innerHTML = ''; $('eMsg').textContent = ''; $('eFotosInfo').textContent = '';
   $('eTitulo').textContent = eq ? `Editar equipo ${eq.n_activo}` : 'Nuevo equipo';
   $('eTipo').value = eq?.tipo_equipo || ''; $('eActivo').value = eq?.n_activo || '';
   $('eMarca').value = eq?.marca || ''; $('eModelo').value = eq?.modelo || ''; $('eSerie').value = eq?.n_serie || '';
-  $('eAnio').value = eq?.anio || ''; $('eUbic').value = eq?.ubicacion_actual || '';
+  $('eAnio').value = eq?.anio || ''; $('eHarting').value = eq?.harting || ''; $('eUbic').value = eq?.ubicacion_actual || '';
   $('eFecha').value = eq?.ubicacion_fecha || today();
   pintarFotosActuales();
   $('eLista').classList.add('hidden'); $('fEquipo').classList.remove('hidden'); window.scrollTo(0, 0);
 }
 $('eNuevo').addEventListener('click', () => abrirFormEquipo(null));
 $('eCancelar').addEventListener('click', cerrarFormEquipo);
-$('eFotos').addEventListener('change', () => previsualizar($('eFotos'), $('ePrev')));
+const kb = n => Math.round(n / 1024) + ' KB';
+function pintarNuevas() {
+  const c = $('ePrev'); c.innerHTML = '';
+  nuevasFotos.forEach((f, idx) => {
+    const w = document.createElement('div'); w.className = 'ph';
+    w.innerHTML = `<img src="${f.url}"><button type="button" title="Quitar">✕</button>`;
+    w.querySelector('button').onclick = () => { URL.revokeObjectURL(f.url); nuevasFotos.splice(idx, 1); pintarNuevas(); };
+    c.appendChild(w);
+  });
+  const total = nuevasFotos.reduce((s, f) => s + f.blob.size, 0);
+  $('eFotosInfo').className = 'msg';
+  $('eFotosInfo').textContent = nuevasFotos.length ? `${nuevasFotos.length} foto(s) nueva(s) · ${kb(total)} en total (reducidas)` : '';
+}
+// Las fotos se acumulan (se pueden añadir en varias tandas) y se reducen al elegirlas
+$('eFotos').addEventListener('change', async () => {
+  const files = [...$('eFotos').files]; $('eFotos').value = '';
+  const info = $('eFotosInfo');
+  for (const file of files) {
+    if (fotosEquipo.length + nuevasFotos.length >= MAX_FOTOS) { info.className = 'msg err'; info.textContent = `Máximo ${MAX_FOTOS} fotos por equipo.`; break; }
+    info.className = 'msg'; info.textContent = 'Reduciendo fotos…';
+    const blob = await comprimir(file);
+    nuevasFotos.push({ blob, url: URL.createObjectURL(blob) });
+    pintarNuevas();
+  }
+});
 $('eFecha').addEventListener('change', () => { fechaTocada = true; });
 // Al cambiar la ubicación de un equipo existente, la fecha de registro pasa a hoy (editable)
 $('eUbic').addEventListener('input', () => { if (editando && !fechaTocada) $('eFecha').value = today(); });
@@ -313,17 +347,18 @@ $('fEquipo').addEventListener('submit', async e => {
   if ($('eTipo').value === '__nuevo__' || !$('eTipo').value) { msg.className = 'msg err'; msg.textContent = 'Selecciona un tipo de equipo.'; return; }
   msg.className = 'msg'; msg.textContent = 'Guardando…'; btn.disabled = true;
   try {
-    const nuevas = await subirFotos($('eFotos').files, 'equipos/');
+    const nuevas = await subirFotos(nuevasFotos.map(f => f.blob), 'equipos/', true);
     const fila = {
       tipo_equipo: $('eTipo').value, n_activo: $('eActivo').value.trim(),
       marca: $('eMarca').value.trim() || null, modelo: $('eModelo').value.trim() || null,
-      n_serie: $('eSerie').value.trim() || null, anio: $('eAnio').value.trim() || null,
+      n_serie: $('eSerie').value.trim() || null, anio: $('eAnio').value.trim() || null, harting: $('eHarting').value || null,
       ubicacion_actual: $('eUbic').value.trim() || null, ubicacion_fecha: $('eFecha').value,
       fotos: [...fotosEquipo, ...nuevas]
     };
     const r = editando ? await sb.from('equipos').update(fila).eq('id', editando.id) : await sb.from('equipos').insert(fila);
     if (r.error) throw r.error;
     if (fotosQuitadas.length) await sb.storage.from(BUCKET).remove(fotosQuitadas);
+    nuevasFotos.forEach(f => URL.revokeObjectURL(f.url)); nuevasFotos = [];
     await cargarEquipos(); cerrarFormEquipo(); pintarEquipos();
   } catch (err) {
     msg.className = 'msg err';

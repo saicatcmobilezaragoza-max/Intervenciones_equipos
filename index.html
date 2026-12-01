@@ -105,9 +105,13 @@
         <label>Modelo<input type="text" id="eModelo"></label>
         <label>Nº Serie<input type="text" id="eSerie"></label>
         <label>Año<input type="text" id="eAnio" maxlength="10"></label>
+        <label>Harting
+          <select id="eHarting"><option value="">Selecciona…</option><option>Sí</option><option>No</option></select>
+        </label>
         <label>Ubicación actual<input type="text" id="eUbic"></label>
         <label>Fecha de registro de la ubicación<input type="date" id="eFecha" required></label>
-        <label>Fotografías<input type="file" id="eFotos" accept="image/*" multiple></label>
+        <label>Fotografías (puedes añadir varias, también de una en una)<input type="file" id="eFotos" accept="image/*" multiple></label>
+        <div id="eFotosInfo" class="msg"></div>
         <div class="prev" id="eFotosActuales"></div>
         <div class="prev" id="ePrev"></div>
         <button class="primary" type="submit" id="eGuardar">Guardar equipo</button>
