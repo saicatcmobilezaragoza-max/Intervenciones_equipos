@@ -22,6 +22,7 @@ function showLogged(logged) {
 
 const VISTAS = { inicio: 'vInicio', interv: 'vInterv', buscar: 'vBuscar', lista: 'vLista', equipos: 'vEquipos' };
 function go(v) {
+  if (v !== 'equipos' && v !== 'interv') origenInterv = false;
   for (const [k, id] of Object.entries(VISTAS)) $(id).classList.toggle('hidden', k !== v);
   $('bInicio').classList.toggle('hidden', v === 'inicio');
   if (v === 'inicio') cargarPendientes();
@@ -141,15 +142,24 @@ const thumbs = fotos => `<div class="thumbs" data-fotos='${esc(JSON.stringify(fo
 $('fotos').addEventListener('change', () => previsualizar($('fotos'), $('prev')));
 
 function buscarEquipo(activo) { return equipos.find(e => norm(e.n_activo) === norm(activo)); }
-$('activo').addEventListener('input', () => {
-  const eq = buscarEquipo($('activo').value);
-  const info = $('activoInfo');
-  if (!$('activo').value.trim()) { info.textContent = ''; return; }
+function actualizarActivo() {
+  const valor = $('activo').value.trim(), eq = buscarEquipo(valor), info = $('activoInfo');
+  $('altaEquipo').classList.toggle('hidden', !valor || !!eq);
+  if (!valor) { info.className = 'msg'; info.textContent = ''; return; }
   if (eq) {
     $('tipo').value = eq.tipo_equipo;
     if (eq.ubicacion_actual) $('ubicacion').value = eq.ubicacion_actual;
     info.className = 'msg okk'; info.textContent = `Equipo registrado: ${eq.tipo_equipo}${eq.marca ? ' · ' + eq.marca : ''}${eq.modelo ? ' ' + eq.modelo : ''}`;
-  } else { info.className = 'msg'; info.textContent = 'Equipo no registrado (puedes darlo de alta en Equipos).'; }
+  } else { info.className = 'msg'; info.textContent = 'Equipo no registrado.'; }
+}
+$('activo').addEventListener('input', actualizarActivo);
+
+// "Dar de alta": abre la ficha de equipo con los datos ya escritos y, al terminar, vuelve a la intervención
+let origenInterv = false;
+function volverAIntervencion() { origenInterv = false; go('interv'); actualizarActivo(); }
+$('altaEquipo').addEventListener('click', () => {
+  const pre = { n_activo: $('activo').value.trim(), tipo_equipo: $('tipo').value, ubicacion: $('ubicacion').value.trim() };
+  go('equipos'); abrirFormEquipo(null, pre); origenInterv = true;
 });
 
 $('fNueva').addEventListener('submit', async e => {
@@ -165,7 +175,7 @@ $('fNueva').addEventListener('submit', async e => {
       estado: $('estado').value, observaciones: $('obs').value.trim() || null, fotos: paths
     });
     if (error) throw error;
-    $('fNueva').reset(); $('prev').innerHTML = ''; $('activoInfo').textContent = ''; $('fecha').value = today();
+    $('fNueva').reset(); $('prev').innerHTML = ''; $('activoInfo').textContent = ''; $('altaEquipo').classList.add('hidden'); $('fecha').value = today();
     msg.className = 'msg okk'; msg.textContent = 'Intervención guardada ✔';
   } catch (err) {
     msg.className = 'msg err'; msg.textContent = 'Error: ' + (err.message || err);
@@ -319,7 +329,7 @@ $('equiposLista').addEventListener('click', async e => {
 });
 
 function cerrarFormEquipo() { $('fEquipo').classList.add('hidden'); $('eLista').classList.remove('hidden'); editando = null; }
-function abrirFormEquipo(eq) {
+function abrirFormEquipo(eq, pre) {
   editando = eq || null; fotosEquipo = [...(eq?.fotos || [])]; fotosQuitadas = []; fechaTocada = false;
   nuevasFotos.forEach(f => URL.revokeObjectURL(f.url)); nuevasFotos = [];
   $('fEquipo').reset(); $('ePrev').innerHTML = ''; $('eMsg').textContent = ''; $('eFotosInfo').textContent = '';
@@ -328,11 +338,12 @@ function abrirFormEquipo(eq) {
   $('eMarca').value = eq?.marca || ''; $('eModelo').value = eq?.modelo || ''; $('eSerie').value = eq?.n_serie || '';
   $('eAnio').value = eq?.anio || ''; $('eHarting').value = eq?.harting || ''; $('eUbic').value = eq?.ubicacion_actual || '';
   $('eFecha').value = eq?.ubicacion_fecha || today();
+  if (pre && !eq) { $('eActivo').value = pre.n_activo || ''; if (pre.tipo_equipo) $('eTipo').value = pre.tipo_equipo; $('eUbic').value = pre.ubicacion || ''; }
   pintarFotosActuales();
   $('eLista').classList.add('hidden'); $('fEquipo').classList.remove('hidden'); window.scrollTo(0, 0);
 }
 $('eNuevo').addEventListener('click', () => abrirFormEquipo(null));
-$('eCancelar').addEventListener('click', cerrarFormEquipo);
+$('eCancelar').addEventListener('click', () => { if (origenInterv) volverAIntervencion(); else cerrarFormEquipo(); });
 const kb = n => Math.round(n / 1024) + ' KB';
 function pintarNuevas() {
   const c = $('ePrev'); c.innerHTML = '';
@@ -393,7 +404,8 @@ $('fEquipo').addEventListener('submit', async e => {
     if (r.error) throw r.error;
     if (fotosQuitadas.length) await sb.storage.from(BUCKET).remove(fotosQuitadas);
     nuevasFotos.forEach(f => URL.revokeObjectURL(f.url)); nuevasFotos = [];
-    await cargarEquipos(); cerrarFormEquipo(); pintarEquipos();
+    await cargarEquipos(); cerrarFormEquipo();
+    if (origenInterv) volverAIntervencion(); else pintarEquipos();
   } catch (err) {
     msg.className = 'msg err';
     msg.textContent = err.code === '23505' ? 'Ya existe un equipo con ese Nº de activo.' : 'Error: ' + (err.message || err);

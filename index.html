@@ -48,7 +48,7 @@
         <h2>Nueva intervención</h2>
         <label>Fecha<input type="date" id="fecha" required></label>
         <label>OT<input type="number" id="ot" inputmode="numeric" min="0" required></label>
-        <label>Nº Activo<input type="text" id="activo" list="listaActivos" autocomplete="off" required></label>
+        <label>Nº Activo<span class="inline"><input type="text" id="activo" list="listaActivos" autocomplete="off" required><button type="button" id="altaEquipo" class="alta hidden">Dar de alta</button></span></label>
         <datalist id="listaActivos"></datalist>
         <div id="activoInfo" class="msg"></div>
         <label>Ubicación<input type="text" id="ubicacion" required></label>
