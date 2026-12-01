@@ -1,0 +1,29 @@
+:root{--p:#1e40af;--bg:#f3f4f6;--card:#fff;--t:#111827;--m:#6b7280;--b:#d1d5db;--ok:#15803d;--ko:#b91c1c}
+*{box-sizing:border-box}
+body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--t)}
+header{background:var(--p);color:#fff;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;margin:0}
+header button{background:transparent;border:1px solid #fff8;color:#fff;border-radius:6px;padding:6px 10px}
+main{max-width:640px;margin:0 auto;padding:16px}
+.card{background:var(--card);border-radius:10px;padding:16px;margin-bottom:16px;box-shadow:0 1px 3px #0002}
+label{display:block;font-weight:600;margin:12px 0 4px;font-size:14px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--b);border-radius:8px;font:inherit;background:#fff}
+textarea{min-height:80px;resize:vertical}
+button.primary{width:100%;margin-top:16px;padding:14px;background:var(--p);color:#fff;border:0;border-radius:8px;font-size:16px;font-weight:600}
+button:disabled{opacity:.6}
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs button{flex:1;padding:10px;border:1px solid var(--b);background:#fff;border-radius:8px;font-weight:600}
+.tabs button.on{background:var(--p);color:#fff;border-color:var(--p)}
+.msg{margin-top:12px;font-size:14px}.err{color:var(--ko)}.okk{color:var(--ok)}
+.hidden{display:none}
+.item h3{margin:0 0 4px;font-size:16px}
+.item .meta{color:var(--m);font-size:13px}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700;color:#fff}
+.badge.Reparado{background:var(--ok)}.badge.Bloqueado{background:var(--ko)}
+.item p{margin:6px 0}
+.thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.thumbs img{width:80px;height:80px;object-fit:cover;border-radius:6px;cursor:pointer}
+.item .del{margin-top:8px;background:none;border:0;color:var(--ko);padding:0}
+#prev{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#prev img{width:70px;height:70px;object-fit:cover;border-radius:6px}
+#filtro{margin-bottom:12px}

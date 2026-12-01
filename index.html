@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1e40af">
+<title>Diario de Intervenciones</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Diario de Intervenciones</h1><button id="salir" class="hidden">Salir</button></header>
+<main>
+  <section id="login" class="card hidden">
+    <h2>Acceso</h2>
+    <form id="fLogin">
+      <label>Email<input type="email" id="email" required autocomplete="username"></label>
+      <label>Contraseña<input type="password" id="pass" required autocomplete="current-password"></label>
+      <button class="primary" type="submit">Entrar</button>
+      <div id="loginMsg" class="msg err"></div>
+    </form>
+  </section>
+
+  <section id="app" class="hidden">
+    <div class="tabs"><button id="tNueva" class="on">Nueva</button><button id="tLista">Historial</button></div>
+
+    <form id="fNueva" class="card">
+      <label>Fecha<input type="date" id="fecha" required></label>
+      <label>OT<input type="number" id="ot" inputmode="numeric" min="0" required></label>
+      <label>Ubicación<input type="text" id="ubicacion" required></label>
+      <label>Tipo de equipo
+        <select id="tipo" required>
+          <option value="">Selecciona…</option>
+          <option>Autocompactador</option><option>Estático</option><option>Volteador</option><option>Cinta</option>
+          <option>Prensa contínua</option><option>Prensa Vertical</option><option>Chafacajas</option><option>Compactador tornillo</option>
+        </select>
+      </label>
+      <label>Nº Activo<input type="number" id="activo" inputmode="numeric" min="0" required></label>
+      <label>Descripción avería<textarea id="averia" required></textarea></label>
+      <label>Reparación<textarea id="reparacion"></textarea></label>
+      <label>Estado
+        <select id="estado" required><option value="">Selecciona…</option><option>Reparado</option><option>Bloqueado</option></select>
+      </label>
+      <label>Observaciones<textarea id="obs"></textarea></label>
+      <label>Fotos<input type="file" id="fotos" accept="image/*" multiple></label>
+      <div id="prev"></div>
+      <button class="primary" type="submit" id="guardar">Guardar intervención</button>
+      <div id="msg" class="msg"></div>
+    </form>
+
+    <div id="vLista" class="hidden">
+      <input id="filtro" type="search" placeholder="Buscar por OT, ubicación, activo…">
+      <div id="lista"></div>
+    </div>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
