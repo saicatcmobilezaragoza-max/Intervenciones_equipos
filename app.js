@@ -4,7 +4,7 @@ const BUCKET = 'fotos-intervenciones';
 const TIPOS_INICIALES = ['Autocompactador', 'Estático', 'Volteador', 'Cinta', 'Prensa contínua', 'Prensa Vertical', 'Chafacajas', 'Compactador tornillo'];
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
-let user = null, tipos = [], equipos = [], items = [], resultados = [];
+let user = null, tipos = [], equipos = [], items = [], resultados = [], pendientes = [];
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 
@@ -24,6 +24,7 @@ const VISTAS = { inicio: 'vInicio', interv: 'vInterv', buscar: 'vBuscar', lista:
 function go(v) {
   for (const [k, id] of Object.entries(VISTAS)) $(id).classList.toggle('hidden', k !== v);
   $('bInicio').classList.toggle('hidden', v === 'inicio');
+  if (v === 'inicio') cargarPendientes();
   if (v === 'interv') { if (!$('fecha').value) $('fecha').value = today(); }
   if (v === 'lista') cargarHistorial();
   if (v === 'equipos') { cerrarFormEquipo(); cargarEquipos(); }
@@ -172,34 +173,67 @@ $('fNueva').addEventListener('submit', async e => {
 });
 
 /* ---------- Tarjetas de intervención (Historial y Buscar) ---------- */
+function diasAbierta(fecha) {
+  const d = Math.floor((new Date(today()) - new Date(fecha)) / 86400000);
+  return d <= 0 ? 'abierta hoy' : d === 1 ? 'abierta hace 1 día' : `abierta hace ${d} días`;
+}
+
 async function render(vis, cont) {
   if (!vis.length) { cont.innerHTML = '<p>No hay intervenciones.</p>'; return; }
   cont.innerHTML = vis.map(i => `
     <div class="card item" data-id="${i.id}">
       <h3>OT ${esc(i.ot)} · ${esc(i.tipo_equipo)} <span class="badge ${esc(i.estado)}">${esc(i.estado)}</span></h3>
-      <div class="meta">${esc(i.fecha)} · ${esc(i.ubicacion)} · Activo ${esc(i.n_activo)}</div>
+      <div class="meta">${esc(i.fecha)} · ${esc(i.ubicacion)} · Activo ${esc(i.n_activo)}${i.estado === 'Bloqueado' ? ' · ' + diasAbierta(i.fecha) : ''}</div>
       <p><b>Avería:</b> ${esc(i.descripcion_averia)}</p>
       ${i.reparacion ? `<p><b>Reparación:</b> ${esc(i.reparacion)}</p>` : ''}
       ${i.observaciones ? `<p><b>Obs.:</b> ${esc(i.observaciones)}</p>` : ''}
       ${thumbs(i.fotos)}
-      <div class="actions"><button class="del" data-act="del-int">Eliminar</button></div>
+      <div class="actions">${i.estado === 'Bloqueado' ? '<button data-act="reparar">Marcar como reparado</button>' : ''}<button class="del" data-act="del-int">Eliminar</button></div>
     </div>`).join('');
   await cargarMiniaturas(cont);
 }
 
-async function borrarIntervencion(e) {
-  if (e.target.dataset.act !== 'del-int') return;
-  const card = e.target.closest('.item'), id = card.dataset.id;
-  if (!confirm('¿Eliminar esta intervención?')) return;
-  const it = items.find(x => x.id === id) || resultados.find(x => x.id === id);
-  if (it?.fotos?.length) await sb.storage.from(BUCKET).remove(it.fotos);
-  const { error } = await sb.from('intervenciones').delete().eq('id', id);
-  if (error) return alert(error.message);
-  items = items.filter(x => x.id !== id); resultados = resultados.filter(x => x.id !== id);
-  card.remove();
+const buscarInt = id => items.find(x => x.id === id) || resultados.find(x => x.id === id) || pendientes.find(x => x.id === id);
+
+async function accionIntervencion(e) {
+  const act = e.target.dataset.act;
+  if (act !== 'del-int' && act !== 'reparar') return;
+  const card = e.target.closest('.item'), id = card.dataset.id, it = buscarInt(id);
+  if (act === 'del-int') {
+    if (!confirm('¿Eliminar esta intervención?')) return;
+    if (it?.fotos?.length) await sb.storage.from(BUCKET).remove(it.fotos);
+    const { error } = await sb.from('intervenciones').delete().eq('id', id);
+    if (error) return alert(error.message);
+    items = items.filter(x => x.id !== id); resultados = resultados.filter(x => x.id !== id); pendientes = pendientes.filter(x => x.id !== id);
+    card.remove(); pintarPendientesTitulo();
+  } else {
+    const rep = prompt('Reparación realizada (puedes dejarlo como está):', it?.reparacion || '');
+    if (rep === null) return;
+    const { error } = await sb.from('intervenciones').update({ estado: 'Reparado', reparacion: rep.trim() || null }).eq('id', id);
+    if (error) return alert(error.message);
+    for (const arr of [items, resultados]) { const x = arr.find(y => y.id === id); if (x) { x.estado = 'Reparado'; x.reparacion = rep.trim() || null; } }
+    pendientes = pendientes.filter(x => x.id !== id);
+    if (!$('vLista').classList.contains('hidden')) pintarHistorial();
+    else if (!$('vBuscar').classList.contains('hidden')) render(resultados, $('resultados'));
+    else { card.remove(); pintarPendientesTitulo(); }
+  }
 }
-$('lista').addEventListener('click', borrarIntervencion);
-$('resultados').addEventListener('click', borrarIntervencion);
+$('lista').addEventListener('click', accionIntervencion);
+$('resultados').addEventListener('click', accionIntervencion);
+$('pLista').addEventListener('click', accionIntervencion);
+
+/* ---------- Pendientes (en Inicio): intervenciones no terminadas (estado Bloqueado) ---------- */
+function pintarPendientesTitulo() {
+  $('pTitulo').innerHTML = `Pendientes <span class="cuenta${pendientes.length ? '' : ' cero'}">${pendientes.length}</span>`;
+  if (!pendientes.length) $('pLista').innerHTML = '<p class="meta">No hay intervenciones pendientes 🎉</p>';
+}
+async function cargarPendientes() {
+  const { data, error } = await sb.from('intervenciones').select('*').neq('estado', 'Reparado')
+    .order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(200);
+  if (error) { $('pLista').innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+  pendientes = data; pintarPendientesTitulo();
+  if (data.length) await render(data, $('pLista'));
+}
 
 /* ---------- Historial ---------- */
 async function cargarHistorial() {

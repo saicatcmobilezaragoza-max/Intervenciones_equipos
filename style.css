@@ -67,9 +67,9 @@ img{max-width:100%}
   form.card>label:has(textarea),form.card>label:has(input[type=file]){grid-column:1/-1}
   form#fNueva>label:has(select),form#fBuscar>label{grid-column:auto}
   button.primary,button.secondary{width:auto;min-width:240px;justify-self:start}
-  #lista,#resultados,#equiposLista{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;align-items:start}
-  #lista>.card,#resultados>.card,#equiposLista>.card{margin:0}
-  #lista>p,#resultados>p,#equiposLista>p{grid-column:1/-1}
+  #lista,#resultados,#equiposLista,#pLista{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;align-items:start}
+  #lista>.card,#resultados>.card,#equiposLista>.card,#pLista>.card{margin:0}
+  #lista>p,#resultados>p,#equiposLista>p,#pLista>p{grid-column:1/-1}
   #eLista>.card,#vLista>.card{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
   #eLista>.card h2,#vLista>.card h2{flex:1 0 100%;margin:0}
   #eLista>.card>*,#vLista>.card>*{margin:0;flex:1 1 220px}
@@ -81,7 +81,7 @@ img{max-width:100%}
 @media (min-width:1100px){
   main{max-width:1180px}
   form.card{grid-template-columns:repeat(3,1fr)}
-  #lista,#resultados,#equiposLista{grid-template-columns:repeat(3,1fr)}
+  #lista,#resultados,#equiposLista,#pLista{grid-template-columns:repeat(3,1fr)}
   .card{padding:20px}
 }
 
@@ -99,3 +99,8 @@ img{max-width:100%}
   .eqcard{background:#1e2a52}
 }
 label select{margin-top:0}
+.pend{margin-top:24px}
+.pend h2{display:flex;align-items:center;gap:8px}
+.cuenta{background:var(--ko);color:#fff;border-radius:99px;padding:1px 10px;font-size:14px}
+.cuenta.cero{background:var(--ok)}
+#pLista .item{border-left:4px solid var(--ko)}
