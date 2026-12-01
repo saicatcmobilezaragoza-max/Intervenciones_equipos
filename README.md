@@ -8,3 +8,6 @@ Importa este repo en Netlify: sin build, publish dir `.` (ya definido en `netlif
 ## Usuarios
 En Supabase → Authentication → Users → *Add user* (marca "Auto confirm"). Desactiva el registro público
 (Authentication → Sign In / Providers → "Allow new users to sign up") para que solo entren los usuarios que crees.
+
+## Despliegue continuo
+Netlify publica automáticamente cada push a `main`.
