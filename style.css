@@ -15,7 +15,7 @@ button:disabled{opacity:.6}
 .tabs button{flex:1;padding:10px;border:1px solid var(--b);background:#fff;border-radius:8px;font-weight:600}
 .tabs button.on{background:var(--p);color:#fff;border-color:var(--p)}
 .msg{margin-top:12px;font-size:14px}.err{color:var(--ko)}.okk{color:var(--ok)}
-.hidden{display:none}
+.hidden{display:none!important}
 .item h3{margin:0 0 4px;font-size:16px}
 .item .meta{color:var(--m);font-size:13px}
 .badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700;color:#fff}
@@ -40,3 +40,62 @@ button.secondary{width:100%;margin-top:8px;padding:12px;background:#fff;color:va
 .actions button{background:none;border:0;color:var(--p);padding:0;font-weight:600}
 .actions .del{color:var(--ko)}
 .eqcard{background:#eef2ff;border-radius:10px;padding:12px;margin-bottom:12px;font-size:14px}
+
+/* ===== Adaptación a móvil, tablet y escritorio ===== */
+html{-webkit-text-size-adjust:100%}
+body{min-height:100vh;overflow-x:hidden}
+header{flex-wrap:wrap;gap:8px;padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left));padding-top:max(12px,env(safe-area-inset-top))}
+main{width:100%;padding:16px max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+input,select,textarea,button{font-size:16px;min-height:44px}   /* 16px evita el zoom automático en iOS */
+textarea{min-height:90px}
+input[type=file]{min-height:0;padding:8px}
+header button{min-height:36px;font-size:14px}
+img{max-width:100%}
+.actions{flex-wrap:wrap;gap:8px 16px}
+.actions button{min-height:36px}
+#login{max-width:420px;margin:24px auto}
+.card{overflow-wrap:anywhere}
+
+/* Tablet */
+@media (min-width:700px){
+  main{max-width:880px;padding-top:24px}
+  header h1{font-size:20px}
+  .home{grid-template-columns:repeat(4,1fr);gap:16px}
+  .home button{padding:40px 8px}
+  form.card{display:grid;grid-template-columns:repeat(2,1fr);column-gap:16px;align-items:start}
+  form.card>h2,form.card>.prev,form.card>.msg,form.card>button,
+  form.card>label:has(textarea),form.card>label:has(input[type=file]){grid-column:1/-1}
+  form#fNueva>label:has(select),form#fBuscar>label{grid-column:auto}
+  button.primary,button.secondary{width:auto;min-width:240px;justify-self:start}
+  #lista,#resultados,#equiposLista{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;align-items:start}
+  #lista>.card,#resultados>.card,#equiposLista>.card{margin:0}
+  #lista>p,#resultados>p,#equiposLista>p{grid-column:1/-1}
+  #eLista>.card,#vLista>.card{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  #eLista>.card h2,#vLista>.card h2{flex:1 0 100%;margin:0}
+  #eLista>.card>*,#vLista>.card>*{margin:0;flex:1 1 220px}
+  #eNuevo{flex:0 0 auto;width:auto}
+  .thumbs img,.prev img{width:96px;height:96px}
+}
+
+/* Escritorio */
+@media (min-width:1100px){
+  main{max-width:1180px}
+  form.card{grid-template-columns:repeat(3,1fr)}
+  #lista,#resultados,#equiposLista{grid-template-columns:repeat(3,1fr)}
+  .card{padding:20px}
+}
+
+/* Pantallas muy pequeñas */
+@media (max-width:360px){
+  .home{gap:8px}.home button{font-size:15px;padding:20px 4px}.home button span{font-size:30px}
+  header h1{font-size:16px}
+}
+
+/* Modo oscuro según el sistema */
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0f172a;--card:#1e293b;--t:#e5e7eb;--m:#9ca3af;--b:#475569;--p:#3b6bff}
+  input,select,textarea{background:#0f172a;color:var(--t)}
+  .tabs button,.home button,button.secondary{background:var(--card);color:#dbe4ff}
+  .eqcard{background:#1e2a52}
+}
+label select{margin-top:0}
