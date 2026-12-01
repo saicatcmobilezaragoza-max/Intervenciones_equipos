@@ -23,6 +23,7 @@ function showLogged(logged) {
 const VISTAS = { inicio: 'vInicio', interv: 'vInterv', buscar: 'vBuscar', lista: 'vLista', equipos: 'vEquipos' };
 function go(v) {
   if (v !== 'equipos' && v !== 'interv') origenInterv = false;
+  if (v !== 'interv' && v !== 'equipos' && editandoInt) salirEdicion();
   for (const [k, id] of Object.entries(VISTAS)) $(id).classList.toggle('hidden', k !== v);
   $('bInicio').classList.toggle('hidden', v === 'inicio');
   if (v === 'inicio') cargarPendientes();
@@ -139,43 +140,119 @@ async function cargarMiniaturas(cont) {
 const thumbs = fotos => `<div class="thumbs" data-fotos='${esc(JSON.stringify(fotos || []))}'></div>`;
 
 /* ---------- Intervención ---------- */
-$('fotos').addEventListener('change', () => previsualizar($('fotos'), $('prev')));
 
 function buscarEquipo(activo) { return equipos.find(e => norm(e.n_activo) === norm(activo)); }
-function actualizarActivo() {
+function actualizarActivo(sinAutorrelleno) {
   const valor = $('activo').value.trim(), eq = buscarEquipo(valor), info = $('activoInfo');
   $('altaEquipo').classList.toggle('hidden', !valor || !!eq);
   if (!valor) { info.className = 'msg'; info.textContent = ''; return; }
   if (eq) {
-    $('tipo').value = eq.tipo_equipo;
-    if (eq.ubicacion_actual) $('ubicacion').value = eq.ubicacion_actual;
+    if (sinAutorrelleno !== true) {
+      $('tipo').value = eq.tipo_equipo;
+      if (eq.ubicacion_actual) $('ubicacion').value = eq.ubicacion_actual;
+    }
     info.className = 'msg okk'; info.textContent = `Equipo registrado: ${eq.tipo_equipo}${eq.marca ? ' · ' + eq.marca : ''}${eq.modelo ? ' ' + eq.modelo : ''}`;
   } else { info.className = 'msg'; info.textContent = 'Equipo no registrado.'; }
 }
-$('activo').addEventListener('input', actualizarActivo);
+$('activo').addEventListener('input', () => actualizarActivo());
 
 // "Dar de alta": abre la ficha de equipo con los datos ya escritos y, al terminar, vuelve a la intervención
 let origenInterv = false;
-function volverAIntervencion() { origenInterv = false; go('interv'); actualizarActivo(); }
+function volverAIntervencion() { origenInterv = false; go('interv'); actualizarActivo(true); }
 $('altaEquipo').addEventListener('click', () => {
   const pre = { n_activo: $('activo').value.trim(), tipo_equipo: $('tipo').value, ubicacion: $('ubicacion').value.trim() };
   go('equipos'); abrirFormEquipo(null, pre); origenInterv = true;
 });
+
+// Fotos de la intervención: se acumulan y se reducen al elegirlas (igual que en Equipos)
+function acumulador(input, prev, info, existentes) {
+  const lista = [];
+  const pintar = () => {
+    prev.innerHTML = '';
+    lista.forEach((f, idx) => {
+      const w = document.createElement('div'); w.className = 'ph';
+      w.innerHTML = `<img src="${f.url}"><button type="button" title="Quitar">✕</button>`;
+      w.querySelector('button').onclick = () => { URL.revokeObjectURL(f.url); lista.splice(idx, 1); pintar(); };
+      prev.appendChild(w);
+    });
+    info.className = 'msg';
+    info.textContent = lista.length ? `${lista.length} foto(s) nueva(s) · ${kb(lista.reduce((s, f) => s + f.blob.size, 0))} en total (reducidas)` : '';
+  };
+  input.addEventListener('change', async () => {
+    const files = [...input.files]; input.value = '';
+    for (const file of files) {
+      if (existentes() + lista.length >= MAX_FOTOS) { info.className = 'msg err'; info.textContent = `Máximo ${MAX_FOTOS} fotos.`; break; }
+      info.className = 'msg'; info.textContent = 'Reduciendo fotos…';
+      const blob = await comprimir(file);
+      lista.push({ blob, url: URL.createObjectURL(blob) });
+      pintar();
+    }
+  });
+  return { lista, pintar, limpiar() { lista.forEach(f => URL.revokeObjectURL(f.url)); lista.length = 0; pintar(); } };
+}
+let editandoInt = null, fotosInt = [], fotosIntQuitadas = [], origenEdicion = 'inicio';
+const acInt = acumulador($('fotos'), $('prev'), $('iFotosInfo'), () => fotosInt.length);
+
+async function pintarFotosInt() {
+  const c = $('iFotosActuales'); c.innerHTML = '';
+  if (!fotosInt.length) return;
+  const { data } = await sb.storage.from(BUCKET).createSignedUrls(fotosInt, 3600);
+  (data || []).forEach(d => {
+    if (!d.signedUrl) return;
+    const w = document.createElement('div'); w.className = 'ph';
+    w.innerHTML = `<img src="${d.signedUrl}"><button type="button" title="Quitar">✕</button>`;
+    w.querySelector('button').onclick = () => { fotosInt = fotosInt.filter(p => p !== d.path); fotosIntQuitadas.push(d.path); pintarFotosInt(); };
+    c.appendChild(w);
+  });
+}
+
+// Sale del modo edición y deja el formulario limpio para una intervención nueva
+function salirEdicion() {
+  editandoInt = null; fotosInt = []; fotosIntQuitadas = [];
+  $('fNueva').reset(); acInt.limpiar(); $('iFotosActuales').innerHTML = '';
+  $('activoInfo').textContent = ''; $('altaEquipo').classList.add('hidden');
+  $('iTitulo').textContent = 'Nueva intervención'; $('guardar').textContent = 'Guardar intervención';
+  $('iCancelar').classList.add('hidden'); $('fecha').value = today();
+}
+function editarIntervencion(it, origen) {
+  go('interv');
+  salirEdicion();
+  editandoInt = it; origenEdicion = origen; fotosInt = [...(it.fotos || [])];
+  $('iTitulo').textContent = `Editar intervención OT ${it.ot}`; $('guardar').textContent = 'Guardar cambios';
+  $('iCancelar').classList.remove('hidden');
+  $('fecha').value = it.fecha; $('ot').value = it.ot; $('activo').value = it.n_activo; $('ubicacion').value = it.ubicacion;
+  $('tipo').value = it.tipo_equipo; $('averia').value = it.descripcion_averia; $('reparacion').value = it.reparacion || '';
+  $('estado').value = it.estado; $('obs').value = it.observaciones || '';
+  actualizarActivo(true); pintarFotosInt(); window.scrollTo(0, 0);
+}
+$('iCancelar').addEventListener('click', () => { salirEdicion(); go(origenEdicion); });
 
 $('fNueva').addEventListener('submit', async e => {
   e.preventDefault();
   const msg = $('msg'), btn = $('guardar');
   msg.className = 'msg'; msg.textContent = 'Guardando…'; btn.disabled = true;
   try {
-    const paths = await subirFotos($('fotos').files, '');
-    const { error } = await sb.from('intervenciones').insert({
+    const nuevas = await subirFotos(acInt.lista.map(f => f.blob), '', true);
+    const fila = {
       fecha: $('fecha').value, ot: +$('ot').value, ubicacion: $('ubicacion').value.trim(),
       tipo_equipo: $('tipo').value, n_activo: $('activo').value.trim(),
       descripcion_averia: $('averia').value.trim(), reparacion: $('reparacion').value.trim() || null,
-      estado: $('estado').value, observaciones: $('obs').value.trim() || null, fotos: paths
-    });
+      estado: $('estado').value, observaciones: $('obs').value.trim() || null,
+      fotos: [...fotosInt, ...nuevas]
+    };
+    if (editandoInt) {
+      const { data, error } = await sb.from('intervenciones').update(fila).eq('id', editandoInt.id).select().single();
+      if (error) throw error;
+      if (fotosIntQuitadas.length) await sb.storage.from(BUCKET).remove(fotosIntQuitadas);
+      for (const arr of [items, resultados]) { const k = arr.findIndex(y => y.id === data.id); if (k >= 0) arr[k] = data; }
+      const origen = origenEdicion;
+      salirEdicion(); go(origen);
+      if (origen === 'buscar') render(resultados, $('resultados'));
+      return;
+    }
+    const { error } = await sb.from('intervenciones').insert(fila);
     if (error) throw error;
-    $('fNueva').reset(); $('prev').innerHTML = ''; $('activoInfo').textContent = ''; $('altaEquipo').classList.add('hidden'); $('fecha').value = today();
+    salirEdicion();
     msg.className = 'msg okk'; msg.textContent = 'Intervención guardada ✔';
   } catch (err) {
     msg.className = 'msg err'; msg.textContent = 'Error: ' + (err.message || err);
@@ -198,7 +275,7 @@ async function render(vis, cont) {
       ${i.reparacion ? `<p><b>Reparación:</b> ${esc(i.reparacion)}</p>` : ''}
       ${i.observaciones ? `<p><b>Obs.:</b> ${esc(i.observaciones)}</p>` : ''}
       ${thumbs(i.fotos)}
-      <div class="actions">${i.estado === 'Bloqueado' ? '<button data-act="reparar">Marcar como reparado</button>' : ''}<button class="del" data-act="del-int">Eliminar</button></div>
+      <div class="actions"><button data-act="editar">Editar</button>${i.estado === 'Bloqueado' ? '<button data-act="reparar">Marcar como reparado</button>' : ''}<button class="del" data-act="del-int">Eliminar</button></div>
     </div>`).join('');
   await cargarMiniaturas(cont);
 }
@@ -207,8 +284,9 @@ const buscarInt = id => items.find(x => x.id === id) || resultados.find(x => x.i
 
 async function accionIntervencion(e) {
   const act = e.target.dataset.act;
-  if (act !== 'del-int' && act !== 'reparar') return;
+  if (!['del-int', 'reparar', 'editar'].includes(act)) return;
   const card = e.target.closest('.item'), id = card.dataset.id, it = buscarInt(id);
+  if (act === 'editar') return editarIntervencion(it, card.closest('#pLista') ? 'inicio' : card.closest('#resultados') ? 'buscar' : 'lista');
   if (act === 'del-int') {
     if (!confirm('¿Eliminar esta intervención?')) return;
     if (it?.fotos?.length) await sb.storage.from(BUCKET).remove(it.fotos);

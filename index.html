@@ -45,7 +45,7 @@
     <!-- INTERVENCIÓN -->
     <div id="vInterv" class="view hidden">
       <form id="fNueva" class="card">
-        <h2>Nueva intervención</h2>
+        <h2 id="iTitulo">Nueva intervención</h2>
         <label>Fecha<input type="date" id="fecha" required></label>
         <label>OT<input type="number" id="ot" inputmode="numeric" min="0" required></label>
         <label>Nº Activo<span class="inline"><input type="text" id="activo" list="listaActivos" autocomplete="off" required><button type="button" id="altaEquipo" class="alta hidden">Dar de alta</button></span></label>
@@ -59,9 +59,12 @@
           <select id="estado" required><option value="">Selecciona…</option><option>Reparado</option><option>Bloqueado</option></select>
         </label>
         <label>Observaciones<textarea id="obs"></textarea></label>
-        <label>Fotos<input type="file" id="fotos" accept="image/*" multiple></label>
+        <label>Fotos (puedes añadir varias, también de una en una)<input type="file" id="fotos" accept="image/*" multiple></label>
+        <div class="prev" id="iFotosActuales"></div>
         <div class="prev" id="prev"></div>
+        <div id="iFotosInfo" class="msg"></div>
         <button class="primary" type="submit" id="guardar">Guardar intervención</button>
+        <button class="secondary hidden" type="button" id="iCancelar">Cancelar edición</button>
         <div id="msg" class="msg"></div>
       </form>
     </div>
