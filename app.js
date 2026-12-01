@@ -1,48 +1,98 @@
 const SUPABASE_URL = 'https://hmnfmokqihosonnyhipk.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gb5HDXCWyo4MD0ipTRiTiA_jdWFX8AR';
 const BUCKET = 'fotos-intervenciones';
+const TIPOS_INICIALES = ['Autocompactador', 'Estático', 'Volteador', 'Cinta', 'Prensa contínua', 'Prensa Vertical', 'Chafacajas', 'Compactador tornillo'];
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
-let user = null, items = [], resultados = [];
+let user = null, tipos = [], equipos = [], items = [], resultados = [];
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 
 function today() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+const norm = s => String(s ?? '').trim().toLowerCase();
 
-function show(logged) {
+/* ---------- Sesión y navegación ---------- */
+function showLogged(logged) {
   $('login').classList.toggle('hidden', logged);
   $('app').classList.toggle('hidden', !logged);
   $('salir').classList.toggle('hidden', !logged);
+  if (!logged) $('bInicio').classList.add('hidden');
 }
 
-async function init() {
+const VISTAS = { inicio: 'vInicio', interv: 'vInterv', buscar: 'vBuscar', lista: 'vLista', equipos: 'vEquipos' };
+function go(v) {
+  for (const [k, id] of Object.entries(VISTAS)) $(id).classList.toggle('hidden', k !== v);
+  $('bInicio').classList.toggle('hidden', v === 'inicio');
+  if (v === 'interv') { if (!$('fecha').value) $('fecha').value = today(); }
+  if (v === 'lista') cargarHistorial();
+  if (v === 'equipos') { cerrarFormEquipo(); cargarEquipos(); }
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+$('bInicio').addEventListener('click', () => go('inicio'));
+
+async function iniciar() {
   const { data } = await sb.auth.getSession();
   user = data.session?.user ?? null;
-  show(!!user);
-  if (user) { $('fecha').value = today(); }
-  sb.auth.onAuthStateChange((_e, s) => { user = s?.user ?? null; show(!!user); });
+  showLogged(!!user);
+  if (user) { await cargarTipos(); await cargarEquipos(true); go('inicio'); }
+  sb.auth.onAuthStateChange(async (ev, s) => {
+    const nuevo = s?.user ?? null;
+    const cambio = (nuevo?.id ?? null) !== (user?.id ?? null);
+    user = nuevo; showLogged(!!user);
+    if (user && cambio && ev === 'SIGNED_IN') { await cargarTipos(); await cargarEquipos(true); go('inicio'); }
+  });
 }
 
 $('fLogin').addEventListener('submit', async e => {
   e.preventDefault();
   $('loginMsg').textContent = '';
   const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
-  if (error) { $('loginMsg').textContent = 'Email o contraseña incorrectos.'; return; }
-  $('fecha').value = today();
+  if (error) $('loginMsg').textContent = 'Email o contraseña incorrectos.';
 });
 $('salir').addEventListener('click', () => sb.auth.signOut());
 
-function tab(n) {
-  $('tNueva').classList.toggle('on', n === 'n'); $('tBuscar').classList.toggle('on', n === 'b'); $('tLista').classList.toggle('on', n === 'l');
-  $('fNueva').classList.toggle('hidden', n !== 'n'); $('vBuscar').classList.toggle('hidden', n !== 'b'); $('vLista').classList.toggle('hidden', n !== 'l');
-  if (n === 'l') cargar();
+/* ---------- Tipos de equipo (alimentan todas las ventanas) ---------- */
+async function cargarTipos() {
+  let { data, error } = await sb.from('tipos_equipo').select('nombre').order('nombre');
+  if (error) { console.error(error); return; }
+  if (!data.length) {
+    await sb.from('tipos_equipo').upsert(TIPOS_INICIALES.map(nombre => ({ nombre })), { onConflict: 'user_id,nombre', ignoreDuplicates: true });
+    ({ data } = await sb.from('tipos_equipo').select('nombre').order('nombre'));
+  }
+  tipos = data.map(t => t.nombre);
+  poblarTipos();
 }
-$('tNueva').onclick = () => tab('n');
-$('tBuscar').onclick = () => tab('b');
-$('tLista').onclick = () => tab('l');
 
-// Reduce fotos antes de subirlas (máx 1600px, JPEG 0.8)
+function opciones(primera, extra) {
+  return `<option value="">${primera}</option>` + tipos.map(t => `<option>${esc(t)}</option>`).join('') + (extra || '');
+}
+function poblarTipos() {
+  const defs = [['tipo', 'Selecciona…'], ['bTipo', 'Todos'], ['hTipo', 'Todos los tipos'], ['eFiltroTipo', 'Todos los tipos'], ['eTipo', 'Selecciona…', '<option value="__nuevo__">＋ Nuevo tipo…</option>']];
+  for (const [id, primera, extra] of defs) {
+    const sel = $(id), v = sel.value;
+    sel.innerHTML = opciones(primera, extra);
+    if (v && [...sel.options].some(o => o.value === v || o.text === v)) sel.value = v;
+  }
+}
+
+let tipoPrevio = '';
+$('eTipo').addEventListener('focus', () => { tipoPrevio = $('eTipo').value; });
+$('eTipo').addEventListener('change', async () => {
+  if ($('eTipo').value !== '__nuevo__') return;
+  const nombre = (prompt('Nombre del nuevo tipo de equipo:') || '').trim();
+  if (!nombre) { $('eTipo').value = tipoPrevio; return; }
+  const existente = tipos.find(t => norm(t) === norm(nombre));
+  if (!existente) {
+    const { error } = await sb.from('tipos_equipo').insert({ nombre });
+    if (error) { alert('No se pudo crear el tipo: ' + error.message); $('eTipo').value = tipoPrevio; return; }
+    await cargarTipos();
+  }
+  $('eTipo').value = existente || nombre;
+});
+
+/* ---------- Fotos ---------- */
 async function comprimir(file) {
   try {
     const bmp = await createImageBitmap(file);
@@ -53,10 +103,44 @@ async function comprimir(file) {
     return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
   } catch { return file; }
 }
+async function subirFotos(files, carpeta) {
+  const paths = [];
+  for (const f of files) {
+    const blob = await comprimir(f);
+    const path = `${user.id}/${carpeta}${crypto.randomUUID()}.jpg`;
+    const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
+    if (error) throw error;
+    paths.push(path);
+  }
+  return paths;
+}
+function previsualizar(input, cont) {
+  cont.innerHTML = '';
+  [...input.files].forEach(f => { const i = new Image(); i.src = URL.createObjectURL(f); cont.appendChild(i); });
+}
+async function cargarMiniaturas(cont) {
+  for (const box of cont.querySelectorAll('.thumbs')) {
+    const paths = JSON.parse(box.dataset.fotos || '[]');
+    if (!paths.length) continue;
+    const { data } = await sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
+    (data || []).forEach(d => { if (!d.signedUrl) return; const im = new Image(); im.src = d.signedUrl; im.onclick = () => window.open(d.signedUrl); box.appendChild(im); });
+  }
+}
+const thumbs = fotos => `<div class="thumbs" data-fotos='${esc(JSON.stringify(fotos || []))}'></div>`;
 
-$('fotos').addEventListener('change', () => {
-  $('prev').innerHTML = '';
-  [...$('fotos').files].forEach(f => { const i = new Image(); i.src = URL.createObjectURL(f); $('prev').appendChild(i); });
+/* ---------- Intervención ---------- */
+$('fotos').addEventListener('change', () => previsualizar($('fotos'), $('prev')));
+
+function buscarEquipo(activo) { return equipos.find(e => norm(e.n_activo) === norm(activo)); }
+$('activo').addEventListener('input', () => {
+  const eq = buscarEquipo($('activo').value);
+  const info = $('activoInfo');
+  if (!$('activo').value.trim()) { info.textContent = ''; return; }
+  if (eq) {
+    $('tipo').value = eq.tipo_equipo;
+    if (eq.ubicacion_actual) $('ubicacion').value = eq.ubicacion_actual;
+    info.className = 'msg okk'; info.textContent = `Equipo registrado: ${eq.tipo_equipo}${eq.marca ? ' · ' + eq.marca : ''}${eq.modelo ? ' ' + eq.modelo : ''}`;
+  } else { info.className = 'msg'; info.textContent = 'Equipo no registrado (puedes darlo de alta en Equipos).'; }
 });
 
 $('fNueva').addEventListener('submit', async e => {
@@ -64,41 +148,22 @@ $('fNueva').addEventListener('submit', async e => {
   const msg = $('msg'), btn = $('guardar');
   msg.className = 'msg'; msg.textContent = 'Guardando…'; btn.disabled = true;
   try {
-    const paths = [];
-    for (const f of $('fotos').files) {
-      const blob = await comprimir(f);
-      const path = `${user.id}/${crypto.randomUUID()}.jpg`;
-      const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg' });
-      if (error) throw error;
-      paths.push(path);
-    }
+    const paths = await subirFotos($('fotos').files, '');
     const { error } = await sb.from('intervenciones').insert({
       fecha: $('fecha').value, ot: +$('ot').value, ubicacion: $('ubicacion').value.trim(),
-      tipo_equipo: $('tipo').value, n_activo: +$('activo').value,
+      tipo_equipo: $('tipo').value, n_activo: $('activo').value.trim(),
       descripcion_averia: $('averia').value.trim(), reparacion: $('reparacion').value.trim() || null,
       estado: $('estado').value, observaciones: $('obs').value.trim() || null, fotos: paths
     });
     if (error) throw error;
-    $('fNueva').reset(); $('prev').innerHTML = ''; $('fecha').value = today();
+    $('fNueva').reset(); $('prev').innerHTML = ''; $('activoInfo').textContent = ''; $('fecha').value = today();
     msg.className = 'msg okk'; msg.textContent = 'Intervención guardada ✔';
   } catch (err) {
     msg.className = 'msg err'; msg.textContent = 'Error: ' + (err.message || err);
   } finally { btn.disabled = false; }
 });
 
-async function cargar() {
-  $('lista').innerHTML = '<p>Cargando…</p>';
-  const { data, error } = await sb.from('intervenciones').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(200);
-  if (error) { $('lista').innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
-  items = data; pintar();
-}
-
-function pintar() {
-  const q = $('filtro').value.trim().toLowerCase();
-  const vis = items.filter(i => !q || [i.ot, i.ubicacion, i.n_activo, i.tipo_equipo, i.descripcion_averia].join(' ').toLowerCase().includes(q));
-  return render(vis, $('lista'));
-}
-
+/* ---------- Tarjetas de intervención (Historial y Buscar) ---------- */
 async function render(vis, cont) {
   if (!vis.length) { cont.innerHTML = '<p>No hay intervenciones.</p>'; return; }
   cont.innerHTML = vis.map(i => `
@@ -108,23 +173,16 @@ async function render(vis, cont) {
       <p><b>Avería:</b> ${esc(i.descripcion_averia)}</p>
       ${i.reparacion ? `<p><b>Reparación:</b> ${esc(i.reparacion)}</p>` : ''}
       ${i.observaciones ? `<p><b>Obs.:</b> ${esc(i.observaciones)}</p>` : ''}
-      <div class="thumbs" data-fotos='${esc(JSON.stringify(i.fotos || []))}'></div>
-      <button class="del">Eliminar</button>
+      ${thumbs(i.fotos)}
+      <div class="actions"><button class="del" data-act="del-int">Eliminar</button></div>
     </div>`).join('');
-  for (const box of cont.querySelectorAll('.thumbs')) {
-    const paths = JSON.parse(box.dataset.fotos);
-    if (!paths.length) continue;
-    const { data } = await sb.storage.from(BUCKET).createSignedUrls(paths, 3600);
-    (data || []).forEach(d => { if (!d.signedUrl) return; const im = new Image(); im.src = d.signedUrl; im.onclick = () => window.open(d.signedUrl); box.appendChild(im); });
-  }
+  await cargarMiniaturas(cont);
 }
-$('filtro').addEventListener('input', pintar);
 
-async function borrar(e, cont) {
-  if (!e.target.classList.contains('del')) return;
-  const card = e.target.closest('.item');
+async function borrarIntervencion(e) {
+  if (e.target.dataset.act !== 'del-int') return;
+  const card = e.target.closest('.item'), id = card.dataset.id;
   if (!confirm('¿Eliminar esta intervención?')) return;
-  const id = card.dataset.id;
   const it = items.find(x => x.id === id) || resultados.find(x => x.id === id);
   if (it?.fotos?.length) await sb.storage.from(BUCKET).remove(it.fotos);
   const { error } = await sb.from('intervenciones').delete().eq('id', id);
@@ -132,23 +190,145 @@ async function borrar(e, cont) {
   items = items.filter(x => x.id !== id); resultados = resultados.filter(x => x.id !== id);
   card.remove();
 }
-$('lista').addEventListener('click', e => borrar(e));
-$('resultados').addEventListener('click', e => borrar(e));
+$('lista').addEventListener('click', borrarIntervencion);
+$('resultados').addEventListener('click', borrarIntervencion);
 
-// Búsqueda por nº de activo y/o tipo de equipo; más reciente primero
-$('fBuscar').addEventListener('submit', async e => {
-  e.preventDefault();
+/* ---------- Historial ---------- */
+async function cargarHistorial() {
+  $('lista').innerHTML = '<p>Cargando…</p>';
+  const { data, error } = await sb.from('intervenciones').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(500);
+  if (error) { $('lista').innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+  items = data; pintarHistorial();
+}
+function pintarHistorial() {
+  const q = norm($('filtro').value), t = $('hTipo').value;
+  const vis = items.filter(i => (!t || i.tipo_equipo === t) && (!q || norm([i.ot, i.ubicacion, i.n_activo, i.tipo_equipo, i.descripcion_averia].join(' ')).includes(q)));
+  render(vis, $('lista'));
+}
+$('filtro').addEventListener('input', pintarHistorial);
+$('hTipo').addEventListener('change', pintarHistorial);
+
+/* ---------- Buscar (activo y/o tipo; más reciente primero) ---------- */
+async function buscar() {
   const activo = $('bActivo').value.trim(), tipo = $('bTipo').value, msg = $('bMsg');
+  $('bEquipo').innerHTML = ''; $('resultados').innerHTML = '';
   if (!activo && !tipo) { msg.className = 'msg err'; msg.textContent = 'Indica un nº de activo o un tipo de equipo.'; return; }
-  msg.className = 'msg'; msg.textContent = 'Buscando…'; $('resultados').innerHTML = '';
+  msg.className = 'msg'; msg.textContent = 'Buscando…';
   let q = sb.from('intervenciones').select('*');
-  if (activo) q = q.eq('n_activo', +activo);
+  if (activo) q = q.ilike('n_activo', activo.replace(/[\\%_]/g, '\\$&'));
   if (tipo) q = q.eq('tipo_equipo', tipo);
   const { data, error } = await q.order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(500);
   if (error) { msg.className = 'msg err'; msg.textContent = error.message; return; }
   resultados = data;
-  msg.textContent = `${data.length} intervención(es) encontradas, de más reciente a más antigua.`;
+  msg.textContent = `${data.length} intervención(es), de más reciente a más antigua.`;
+  const eq = activo && buscarEquipo(activo);
+  if (eq) $('bEquipo').innerHTML = `<div class="eqcard"><b>${esc(eq.tipo_equipo)} · ${esc(eq.n_activo)}</b><br>${esc([eq.marca, eq.modelo].filter(Boolean).join(' '))}${eq.n_serie ? ' · S/N ' + esc(eq.n_serie) : ''}${eq.anio ? ' · ' + esc(eq.anio) : ''}<br>Ubicación: ${esc(eq.ubicacion_actual || '—')} (${esc(eq.ubicacion_fecha)})</div>`;
   render(data, $('resultados'));
+}
+$('fBuscar').addEventListener('submit', e => { e.preventDefault(); buscar(); });
+
+/* ---------- Equipos ---------- */
+let editando = null, fotosEquipo = [], fotosQuitadas = [], fechaTocada = false;
+
+async function cargarEquipos(silencioso) {
+  if (!silencioso) $('equiposLista').innerHTML = '<p>Cargando…</p>';
+  const { data, error } = await sb.from('equipos').select('*').order('n_activo');
+  if (error) { if (!silencioso) $('equiposLista').innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+  equipos = data;
+  $('listaActivos').innerHTML = equipos.map(e => `<option value="${esc(e.n_activo)}">${esc(e.tipo_equipo)}</option>`).join('');
+  if (!silencioso) pintarEquipos();
+}
+
+async function pintarEquipos() {
+  const q = norm($('eFiltro').value), t = $('eFiltroTipo').value;
+  const vis = equipos.filter(e => (!t || e.tipo_equipo === t) && (!q || norm([e.n_activo, e.marca, e.modelo, e.n_serie, e.anio, e.ubicacion_actual, e.tipo_equipo].join(' ')).includes(q)));
+  const c = $('equiposLista');
+  if (!vis.length) { c.innerHTML = '<p>No hay equipos.</p>'; return; }
+  c.innerHTML = vis.map(e => `
+    <div class="card item" data-id="${e.id}">
+      <h3>${esc(e.tipo_equipo)} · ${esc(e.n_activo)}</h3>
+      <div class="meta">${esc([e.marca, e.modelo].filter(Boolean).join(' ') || 'Sin marca/modelo')}${e.n_serie ? ' · S/N ' + esc(e.n_serie) : ''}${e.anio ? ' · ' + esc(e.anio) : ''}</div>
+      <p><b>Ubicación:</b> ${esc(e.ubicacion_actual || '—')} <span class="meta">(desde ${esc(e.ubicacion_fecha)})</span></p>
+      ${thumbs(e.fotos)}
+      <div class="actions">
+        <button data-act="editar">Editar</button>
+        <button data-act="historial">Ver historial</button>
+        <button class="del" data-act="del-eq">Eliminar</button>
+      </div>
+    </div>`).join('');
+  await cargarMiniaturas(c);
+}
+$('eFiltro').addEventListener('input', pintarEquipos);
+$('eFiltroTipo').addEventListener('change', pintarEquipos);
+
+$('equiposLista').addEventListener('click', async e => {
+  const act = e.target.dataset.act; if (!act) return;
+  const id = e.target.closest('.item').dataset.id, eq = equipos.find(x => x.id === id);
+  if (act === 'editar') abrirFormEquipo(eq);
+  if (act === 'historial') { go('buscar'); $('bActivo').value = eq.n_activo; $('bTipo').value = ''; buscar(); }
+  if (act === 'del-eq') {
+    if (!confirm(`¿Eliminar el equipo ${eq.n_activo}? Sus intervenciones se conservan.`)) return;
+    if (eq.fotos?.length) await sb.storage.from(BUCKET).remove(eq.fotos);
+    const { error } = await sb.from('equipos').delete().eq('id', id);
+    if (error) return alert(error.message);
+    await cargarEquipos();
+  }
 });
 
-init();
+function cerrarFormEquipo() { $('fEquipo').classList.add('hidden'); $('eLista').classList.remove('hidden'); editando = null; }
+function abrirFormEquipo(eq) {
+  editando = eq || null; fotosEquipo = [...(eq?.fotos || [])]; fotosQuitadas = []; fechaTocada = false;
+  $('fEquipo').reset(); $('ePrev').innerHTML = ''; $('eMsg').textContent = '';
+  $('eTitulo').textContent = eq ? `Editar equipo ${eq.n_activo}` : 'Nuevo equipo';
+  $('eTipo').value = eq?.tipo_equipo || ''; $('eActivo').value = eq?.n_activo || '';
+  $('eMarca').value = eq?.marca || ''; $('eModelo').value = eq?.modelo || ''; $('eSerie').value = eq?.n_serie || '';
+  $('eAnio').value = eq?.anio || ''; $('eUbic').value = eq?.ubicacion_actual || '';
+  $('eFecha').value = eq?.ubicacion_fecha || today();
+  pintarFotosActuales();
+  $('eLista').classList.add('hidden'); $('fEquipo').classList.remove('hidden'); window.scrollTo(0, 0);
+}
+$('eNuevo').addEventListener('click', () => abrirFormEquipo(null));
+$('eCancelar').addEventListener('click', cerrarFormEquipo);
+$('eFotos').addEventListener('change', () => previsualizar($('eFotos'), $('ePrev')));
+$('eFecha').addEventListener('change', () => { fechaTocada = true; });
+// Al cambiar la ubicación de un equipo existente, la fecha de registro pasa a hoy (editable)
+$('eUbic').addEventListener('input', () => { if (editando && !fechaTocada) $('eFecha').value = today(); });
+
+async function pintarFotosActuales() {
+  const c = $('eFotosActuales'); c.innerHTML = '';
+  if (!fotosEquipo.length) return;
+  const { data } = await sb.storage.from(BUCKET).createSignedUrls(fotosEquipo, 3600);
+  (data || []).forEach(d => {
+    if (!d.signedUrl) return;
+    const w = document.createElement('div'); w.className = 'ph';
+    w.innerHTML = `<img src="${d.signedUrl}"><button type="button" title="Quitar">✕</button>`;
+    w.querySelector('button').onclick = () => { fotosEquipo = fotosEquipo.filter(p => p !== d.path); fotosQuitadas.push(d.path); pintarFotosActuales(); };
+    c.appendChild(w);
+  });
+}
+
+$('fEquipo').addEventListener('submit', async e => {
+  e.preventDefault();
+  const msg = $('eMsg'), btn = $('eGuardar');
+  if ($('eTipo').value === '__nuevo__' || !$('eTipo').value) { msg.className = 'msg err'; msg.textContent = 'Selecciona un tipo de equipo.'; return; }
+  msg.className = 'msg'; msg.textContent = 'Guardando…'; btn.disabled = true;
+  try {
+    const nuevas = await subirFotos($('eFotos').files, 'equipos/');
+    const fila = {
+      tipo_equipo: $('eTipo').value, n_activo: $('eActivo').value.trim(),
+      marca: $('eMarca').value.trim() || null, modelo: $('eModelo').value.trim() || null,
+      n_serie: $('eSerie').value.trim() || null, anio: $('eAnio').value.trim() || null,
+      ubicacion_actual: $('eUbic').value.trim() || null, ubicacion_fecha: $('eFecha').value,
+      fotos: [...fotosEquipo, ...nuevas]
+    };
+    const r = editando ? await sb.from('equipos').update(fila).eq('id', editando.id) : await sb.from('equipos').insert(fila);
+    if (r.error) throw r.error;
+    if (fotosQuitadas.length) await sb.storage.from(BUCKET).remove(fotosQuitadas);
+    await cargarEquipos(); cerrarFormEquipo(); pintarEquipos();
+  } catch (err) {
+    msg.className = 'msg err';
+    msg.textContent = err.code === '23505' ? 'Ya existe un equipo con ese Nº de activo.' : 'Error: ' + (err.message || err);
+  } finally { btn.disabled = false; }
+});
+
+iniciar();
