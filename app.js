@@ -551,20 +551,17 @@ const filaHistorial = i => ({
   'Descripción avería': i.descripcion_averia, 'Reparación': i.reparacion || '', 'Estado': i.estado, 'Observaciones': i.observaciones || ''
 });
 
-// Listado de equipos, indicando si tienen una avería activa (intervención no reparada)
+// Listado de equipos (columnas A–J), indicando si tienen una avería activa (intervención no reparada)
 $('eExport').addEventListener('click', () => exportar($('eExport'), $('eExpMsg'), async () => {
   const eqs = await traerTodo('equipos', '*', [['tipo_equipo', true], ['n_activo', true]]);
-  const ints = await traerTodo('intervenciones', 'n_activo,estado,ot,fecha,descripcion_averia', [['fecha', false]]);
+  const ints = await traerTodo('intervenciones', 'n_activo,estado', [['fecha', false]]);
   const filas = eqs.map(e => {
-    const propias = ints.filter(i => norm(i.n_activo) === norm(e.n_activo));
-    const abiertas = propias.filter(i => i.estado !== 'Reparado');
+    const activa = ints.some(i => norm(i.n_activo) === norm(e.n_activo) && i.estado !== 'Reparado');
     return {
       'Tipo de equipo': e.tipo_equipo, 'Nº Activo': e.n_activo, 'Marca': e.marca || '', 'Modelo': e.modelo || '',
       'Nº Serie': e.n_serie || '', 'Año': e.anio || '', 'Harting': e.harting || '',
       'Ubicación actual': e.ubicacion_actual || '', 'Fecha ubicación': e.ubicacion_fecha || '',
-      'Avería activa': abiertas.length ? 'Sí' : 'No', 'Intervenciones abiertas': abiertas.length,
-      'Detalle avería activa': abiertas.map(i => `OT ${i.ot} (${i.fecha}): ${i.descripcion_averia}`).join(' | '),
-      'Total intervenciones': propias.length
+      'Avería activa': activa ? 'Sí' : 'No'
     };
   });
   if (filas.length) descargarXlsx('Equipos', filas, `equipos_${today()}.xlsx`);
