@@ -59,7 +59,15 @@
           <select id="estado" required><option value="">Selecciona…</option><option>Reparado</option><option>Bloqueado</option></select>
         </label>
         <label>Observaciones<textarea id="obs"></textarea></label>
-        <label>Fotos (puedes añadir varias, también de una en una)<input type="file" id="fotos" accept="image/*" multiple></label>
+        <div class="fotos-campo">
+          <span class="lbl">Fotos (puedes añadir varias, también de una en una)</span>
+          <div class="fotobtns">
+            <button type="button" class="foto-btn" data-open="camFotos">📷 Hacer foto</button>
+            <button type="button" class="foto-btn" data-open="fotos">🖼️ Añadir foto/archivo</button>
+          </div>
+          <input type="file" id="fotos" accept="image/*" multiple hidden>
+          <input type="file" id="camFotos" accept="image/*" capture="environment" hidden>
+        </div>
         <div class="prev" id="iFotosActuales"></div>
         <div class="prev" id="prev"></div>
         <div id="iFotosInfo" class="msg"></div>
@@ -117,7 +125,15 @@
         </label>
         <label>Ubicación actual<input type="text" id="eUbic"></label>
         <label>Fecha de registro de la ubicación<input type="date" id="eFecha" required></label>
-        <label>Fotografías (puedes añadir varias, también de una en una)<input type="file" id="eFotos" accept="image/*" multiple></label>
+        <div class="fotos-campo">
+          <span class="lbl">Fotografías (puedes añadir varias, también de una en una)</span>
+          <div class="fotobtns">
+            <button type="button" class="foto-btn" data-open="eCamFotos">📷 Hacer foto</button>
+            <button type="button" class="foto-btn" data-open="eFotos">🖼️ Añadir foto/archivo</button>
+          </div>
+          <input type="file" id="eFotos" accept="image/*" multiple hidden>
+          <input type="file" id="eCamFotos" accept="image/*" capture="environment" hidden>
+        </div>
         <div id="eFotosInfo" class="msg"></div>
         <div class="prev" id="eFotosActuales"></div>
         <div class="prev" id="ePrev"></div>

@@ -178,8 +178,8 @@ function acumulador(input, prev, info, existentes) {
     info.className = 'msg';
     info.textContent = lista.length ? `${lista.length} foto(s) nueva(s) · ${kb(lista.reduce((s, f) => s + f.blob.size, 0))} en total (reducidas)` : '';
   };
-  input.addEventListener('change', async () => {
-    const files = [...input.files]; input.value = '';
+  for (const inp of [].concat(input)) inp.addEventListener('change', async () => {
+    const files = [...inp.files]; inp.value = '';
     for (const file of files) {
       if (existentes() + lista.length >= MAX_FOTOS) { info.className = 'msg err'; info.textContent = `Máximo ${MAX_FOTOS} fotos.`; break; }
       info.className = 'msg'; info.textContent = 'Reduciendo fotos…';
@@ -191,7 +191,7 @@ function acumulador(input, prev, info, existentes) {
   return { lista, pintar, limpiar() { lista.forEach(f => URL.revokeObjectURL(f.url)); lista.length = 0; pintar(); } };
 }
 let editandoInt = null, fotosInt = [], fotosIntQuitadas = [], origenEdicion = 'inicio';
-const acInt = acumulador($('fotos'), $('prev'), $('iFotosInfo'), () => fotosInt.length);
+const acInt = acumulador([$('fotos'), $('camFotos')], $('prev'), $('iFotosInfo'), () => fotosInt.length);
 
 async function pintarFotosInt() {
   const c = $('iFotosActuales'); c.innerHTML = '';
@@ -436,8 +436,8 @@ function pintarNuevas() {
   $('eFotosInfo').textContent = nuevasFotos.length ? `${nuevasFotos.length} foto(s) nueva(s) · ${kb(total)} en total (reducidas)` : '';
 }
 // Las fotos se acumulan (se pueden añadir en varias tandas) y se reducen al elegirlas
-$('eFotos').addEventListener('change', async () => {
-  const files = [...$('eFotos').files]; $('eFotos').value = '';
+for (const _id of ['eFotos', 'eCamFotos']) $(_id).addEventListener('change', async () => {
+  const files = [...$(_id).files]; $(_id).value = '';
   const info = $('eFotosInfo');
   for (const file of files) {
     if (fotosEquipo.length + nuevasFotos.length >= MAX_FOTOS) { info.className = 'msg err'; info.textContent = `Máximo ${MAX_FOTOS} fotos por equipo.`; break; }
@@ -489,5 +489,8 @@ $('fEquipo').addEventListener('submit', async e => {
     msg.textContent = err.code === '23505' ? 'Ya existe un equipo con ese Nº de activo.' : 'Error: ' + (err.message || err);
   } finally { btn.disabled = false; }
 });
+
+// Botones «Hacer foto» (cámara) y «Añadir foto/archivo» (galería o archivos)
+document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => $(b.dataset.open).click()));
 
 iniciar();
