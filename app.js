@@ -2,7 +2,13 @@ const SUPABASE_URL = 'https://hmnfmokqihosonnyhipk.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_gb5HDXCWyo4MD0ipTRiTiA_jdWFX8AR';
 const BUCKET = 'fotos-intervenciones';
 const TIPOS_INICIALES = ['Autocompactador', 'Estático', 'Volteador', 'Cinta', 'Prensa contínua', 'Prensa Vertical', 'Chafacajas', 'Compactador tornillo'];
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// Sin bloqueo entre pestañas (navigator.locks): en móvil, tras usar la cámara o cambiar de app, ese bloqueo
+// puede quedarse atascado y dejar todas las peticiones «Guardando…» para siempre.
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { lock: async (_nombre, _espera, fn) => await fn() } });
+
+// Si una operación no responde, se corta con un error visible en vez de quedarse colgada
+const conTimeout = (p, ms = 40000) => Promise.race([p, new Promise((_, rej) =>
+  setTimeout(() => rej(new Error('Sin respuesta del servidor. Revisa la conexión y comprueba en la lista si se guardó antes de reintentar.')), ms))]);
 const $ = id => document.getElementById(id);
 let user = null, tipos = [], equipos = [], items = [], resultados = [], pendientes = [];
 
@@ -40,11 +46,12 @@ async function iniciar() {
   user = data.session?.user ?? null;
   showLogged(!!user);
   if (user) { await cargarTipos(); await cargarEquipos(true); go('inicio'); }
-  sb.auth.onAuthStateChange(async (ev, s) => {
+  sb.auth.onAuthStateChange((ev, s) => {
     const nuevo = s?.user ?? null;
     const cambio = (nuevo?.id ?? null) !== (user?.id ?? null);
     user = nuevo; showLogged(!!user);
-    if (user && cambio && ev === 'SIGNED_IN') { await cargarTipos(); await cargarEquipos(true); go('inicio'); }
+    // Fuera del callback: llamar a Supabase aquí dentro puede bloquear la sesión
+    if (user && cambio && ev === 'SIGNED_IN') setTimeout(async () => { await cargarTipos(); await cargarEquipos(true); go('inicio'); }, 0);
   });
 }
 
@@ -232,7 +239,9 @@ $('fNueva').addEventListener('submit', async e => {
   const msg = $('msg'), btn = $('guardar');
   msg.className = 'msg'; msg.textContent = 'Guardando…'; btn.disabled = true;
   try {
-    const nuevas = await subirFotos(acInt.lista.map(f => f.blob), '', true);
+    msg.textContent = acInt.lista.length ? `Subiendo ${acInt.lista.length} foto(s)…` : 'Guardando…';
+    const nuevas = await conTimeout(subirFotos(acInt.lista.map(f => f.blob), '', true), 90000);
+    msg.textContent = 'Guardando…';
     const fila = {
       fecha: $('fecha').value, ot: +$('ot').value, ubicacion: $('ubicacion').value.trim(),
       tipo_equipo: $('tipo').value, n_activo: $('activo').value.trim(),
@@ -241,7 +250,7 @@ $('fNueva').addEventListener('submit', async e => {
       fotos: [...fotosInt, ...nuevas]
     };
     if (editandoInt) {
-      const { data, error } = await sb.from('intervenciones').update(fila).eq('id', editandoInt.id).select().single();
+      const { data, error } = await conTimeout(sb.from('intervenciones').update(fila).eq('id', editandoInt.id).select().single());
       if (error) throw error;
       if (fotosIntQuitadas.length) await sb.storage.from(BUCKET).remove(fotosIntQuitadas);
       for (const arr of [items, resultados]) { const k = arr.findIndex(y => y.id === data.id); if (k >= 0) arr[k] = data; }
@@ -250,7 +259,7 @@ $('fNueva').addEventListener('submit', async e => {
       if (origen === 'buscar') render(resultados, $('resultados'));
       return;
     }
-    const { error } = await sb.from('intervenciones').insert(fila);
+    const { error } = await conTimeout(sb.from('intervenciones').insert(fila));
     if (error) throw error;
     salirEdicion();
     msg.className = 'msg okk'; msg.textContent = 'Intervención guardada ✔';
@@ -470,7 +479,8 @@ $('fEquipo').addEventListener('submit', async e => {
   if ($('eTipo').value === '__nuevo__' || !$('eTipo').value) { msg.className = 'msg err'; msg.textContent = 'Selecciona un tipo de equipo.'; return; }
   msg.className = 'msg'; msg.textContent = 'Guardando…'; btn.disabled = true;
   try {
-    const nuevas = await subirFotos(nuevasFotos.map(f => f.blob), 'equipos/', true);
+    msg.textContent = nuevasFotos.length ? `Subiendo ${nuevasFotos.length} foto(s)…` : 'Guardando…';
+    const nuevas = await conTimeout(subirFotos(nuevasFotos.map(f => f.blob), 'equipos/', true), 90000);
     const fila = {
       tipo_equipo: $('eTipo').value, n_activo: $('eActivo').value.trim(),
       marca: $('eMarca').value.trim() || null, modelo: $('eModelo').value.trim() || null,
@@ -478,11 +488,13 @@ $('fEquipo').addEventListener('submit', async e => {
       ubicacion_actual: $('eUbic').value.trim() || null, ubicacion_fecha: $('eFecha').value,
       fotos: [...fotosEquipo, ...nuevas]
     };
-    const r = editando ? await sb.from('equipos').update(fila).eq('id', editando.id) : await sb.from('equipos').insert(fila);
+    msg.textContent = 'Guardando…';
+    const r = await conTimeout(editando ? sb.from('equipos').update(fila).eq('id', editando.id) : sb.from('equipos').insert(fila));
     if (r.error) throw r.error;
     if (fotosQuitadas.length) await sb.storage.from(BUCKET).remove(fotosQuitadas);
     nuevasFotos.forEach(f => URL.revokeObjectURL(f.url)); nuevasFotos = [];
-    await cargarEquipos(); cerrarFormEquipo();
+    await conTimeout(cargarEquipos());
+    cerrarFormEquipo();
     if (origenInterv) volverAIntervencion(); else pintarEquipos();
   } catch (err) {
     msg.className = 'msg err';
