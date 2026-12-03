@@ -396,6 +396,7 @@ async function pintarEquipos() {
       <div class="actions">
         <button data-act="editar">Editar</button>
         <button data-act="historial">Ver historial</button>
+        <button data-act="compartir">Compartir</button>
         <button class="del" data-act="del-eq">Eliminar</button>
       </div>
     </div>`).join('');
@@ -408,6 +409,7 @@ $('equiposLista').addEventListener('click', async e => {
   const act = e.target.dataset.act; if (!act) return;
   const id = e.target.closest('.item').dataset.id, eq = equipos.find(x => x.id === id);
   if (act === 'editar') abrirFormEquipo(eq);
+  if (act === 'compartir') compartirEquipo(eq, e.target);
   if (act === 'historial') { go('buscar'); $('bActivo').value = eq.n_activo; $('bTipo').value = ''; buscar(); }
   if (act === 'del-eq') {
     if (!confirm(`¿Eliminar el equipo ${eq.n_activo}? Sus intervenciones se conservan.`)) return;
@@ -583,6 +585,101 @@ $('bExportBtn').addEventListener('click', () => exportar($('bExportBtn'), $('bEx
   if (filas.length) descargarXlsx('Historial', filas, `historial_${ref}_${today()}.xlsx`);
   return filas.length;
 }));
+
+/* ---------- Compartir ficha de equipo (imagen con datos y fotos) ---------- */
+function aviso(texto, ms = 4000) {
+  let t = $('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  t.textContent = texto; t.classList.add('on'); clearTimeout(aviso.h); aviso.h = setTimeout(() => t.classList.remove('on'), ms);
+}
+function partirTexto(ctx, texto, maxW) {
+  const out = [];
+  for (const parr of String(texto).split('\n')) {
+    let l = '';
+    for (const p of parr.split(' ')) { const t = l ? l + ' ' + p : p; if (ctx.measureText(t).width > maxW && l) { out.push(l); l = p; } else l = t; }
+    out.push(l);
+  }
+  return out;
+}
+async function datosFicha(eq) {
+  const { data } = await conTimeout(sb.from('intervenciones').select('ot,fecha,descripcion_averia').neq('estado', 'Reparado').ilike('n_activo', eq.n_activo.replace(/[\\%_]/g, '\\$&')).order('fecha', { ascending: false }));
+  const abiertas = data || [];
+  const filas = [
+    ['Marca', eq.marca], ['Modelo', eq.modelo], ['Nº Serie', eq.n_serie], ['Año', eq.anio], ['Harting', eq.harting],
+    ['Ubicación', eq.ubicacion_actual ? `${eq.ubicacion_actual} (desde ${eq.ubicacion_fecha})` : ''],
+    ['Avería activa', abiertas.length ? abiertas.map(i => `OT ${i.ot} (${i.fecha}): ${i.descripcion_averia}`).join('\n') : 'No']
+  ].filter(([, v]) => v);
+  return { filas, activa: abiertas.length > 0 };
+}
+async function crearFicha(eq) {
+  const { filas, activa } = await datosFicha(eq);
+  const imgs = [];
+  for (const p of eq.fotos || []) {
+    try { const { data, error } = await conTimeout(sb.storage.from(BUCKET).download(p), 30000); if (!error && data) imgs.push(await createImageBitmap(data)); } catch { /* foto no disponible */ }
+  }
+  const W = 1080, P = 40, GAP = 12, ETQ = 250, FONT = '"Segoe UI", system-ui, sans-serif';
+  const medir = document.createElement('canvas').getContext('2d'); medir.font = `30px ${FONT}`;
+  const bloques = filas.map(([k, v]) => ({ k, lineas: partirTexto(medir, v, W - 2 * P - ETQ) }));
+  const altoDatos = bloques.reduce((s, b) => s + b.lineas.length * 40 + 12, 0);
+  const cols = imgs.length <= 1 ? 1 : imgs.length <= 4 ? 2 : 3;
+  const cw = Math.floor((W - 2 * P - GAP * (cols - 1)) / cols), ch = Math.round(cw * 0.75);
+  const filasImg = Math.ceil(imgs.length / cols);
+  const altoFotos = imgs.length ? filasImg * (ch + GAP) + 20 : 0;
+  const H = 130 + 30 + altoDatos + altoFotos + 70;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#1e40af'; x.fillRect(0, 0, W, 130);
+  x.fillStyle = '#fff'; x.textBaseline = 'alphabetic';
+  x.font = `bold 50px ${FONT}`; x.fillText(`${eq.tipo_equipo} · ${eq.n_activo}`, P, 70, W - 2 * P);
+  x.font = `26px ${FONT}`; x.fillText('Ficha de equipo', P, 108);
+  let y = 130 + 30;
+  for (const b of bloques) {
+    x.font = `bold 28px ${FONT}`; x.fillStyle = '#6b7280'; x.fillText(b.k, P, y + 30);
+    x.font = `30px ${FONT}`; x.fillStyle = b.k === 'Avería activa' && activa ? '#b91c1c' : '#111827';
+    b.lineas.forEach((l, i) => x.fillText(l, P + ETQ, y + 30 + i * 40));
+    y += b.lineas.length * 40 + 12;
+  }
+  y += 20;
+  imgs.forEach((im, i) => {
+    const cx = P + (i % cols) * (cw + GAP), cy = y + Math.floor(i / cols) * (ch + GAP);
+    x.fillStyle = '#f3f4f6'; x.fillRect(cx, cy, cw, ch);
+    const k = Math.min(cw / im.width, ch / im.height), w = im.width * k, h = im.height * k;
+    x.drawImage(im, cx + (cw - w) / 2, cy + (ch - h) / 2, w, h);
+  });
+  x.font = `22px ${FONT}`; x.fillStyle = '#9ca3af'; x.fillText(`Diario de Intervenciones · ${today()}`, P, H - 28);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88));
+  const texto = [`${eq.tipo_equipo} · ${eq.n_activo}`, ...filas.map(([k, v]) => `${k}: ${v.replace(/\n/g, ' | ')}`)].join('\n');
+  return { blob, texto, nombre: `ficha_${eq.n_activo.replace(/[^\w-]+/g, '_')}.jpg` };
+}
+const fichasListas = new Map();   // se reutiliza para poder compartir al instante en el siguiente toque
+async function compartirEquipo(eq, btn) {
+  const clave = JSON.stringify(eq);
+  const txtOriginal = btn.textContent; btn.disabled = true;
+  try {
+    let f = fichasListas.get(eq.id);
+    if (!f || f.clave !== clave) {
+      btn.textContent = 'Preparando…';
+      f = { ...(await crearFicha(eq)), clave }; fichasListas.set(eq.id, f);
+    }
+    const file = new File([f.blob], f.nombre, { type: 'image/jpeg' });
+    const datos = { files: [file], title: `Equipo ${eq.n_activo}`, text: f.texto };
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share(datos); }
+      catch (err) {
+        if (err.name === 'AbortError') return;
+        if (err.name === 'NotAllowedError') { aviso('Ficha lista: pulsa «Compartir» otra vez.'); return; }
+        throw err;
+      }
+    } else {
+      // Sin menú de compartir (p. ej. PC): se descarga la imagen y se copia el texto
+      const a = document.createElement('a'); a.href = URL.createObjectURL(f.blob); a.download = f.nombre; document.body.appendChild(a); a.click(); a.remove();
+      try { await navigator.clipboard.writeText(f.texto); } catch { /* sin portapapeles */ }
+      aviso('Ficha descargada y datos copiados. Adjúntala en WhatsApp, Outlook…', 6000);
+    }
+  } catch (err) { aviso('No se pudo preparar la ficha: ' + (err.message || err), 6000); }
+  finally { btn.disabled = false; btn.textContent = txtOriginal; }
+}
 
 // Botones «Hacer foto» (cámara) y «Añadir foto/archivo» (galería o archivos)
 document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => $(b.dataset.open).click()));
