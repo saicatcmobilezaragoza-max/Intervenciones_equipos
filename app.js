@@ -350,6 +350,17 @@ $('filtro').addEventListener('input', pintarHistorial);
 $('hTipo').addEventListener('change', pintarHistorial);
 
 /* ---------- Buscar (activo y/o tipo; más reciente primero) ---------- */
+function historialUbicaciones(lista) {
+  if (!lista.length) return '';
+  const filas = lista.map((u, i) => {
+    const anterior = lista[i + 1];
+    const texto = anterior ? `${esc(anterior.ubicacion || '—')} → <b>${esc(u.ubicacion || '—')}</b>` : `Alta en <b>${esc(u.ubicacion || '—')}</b>`;
+    return `<li><span class="meta">${esc(u.fecha)}</span> ${texto}</li>`;
+  }).join('');
+  const cambios = lista.length - 1;
+  return `<div class="ubic"><b>Historial de ubicaciones</b> <span class="meta">(${cambios ? cambios + ' cambio(s)' : 'sin cambios'})</span><ul>${filas}</ul></div>`;
+}
+
 async function buscar() {
   const activo = $('bActivo').value.trim(), tipo = $('bTipo').value, msg = $('bMsg');
   $('bEquipo').innerHTML = ''; $('resultados').innerHTML = ''; $('bExport').classList.add('hidden'); $('bExpMsg').textContent = '';
@@ -363,7 +374,13 @@ async function buscar() {
   resultados = data;
   msg.textContent = `${data.length} intervención(es), de más reciente a más antigua.`;
   const eq = activo && buscarEquipo(activo);
-  if (eq) $('bEquipo').innerHTML = `<div class="eqcard"><b>${esc(eq.tipo_equipo)} · ${esc(eq.n_activo)}</b><br>${esc([eq.marca, eq.modelo].filter(Boolean).join(' '))}${eq.n_serie ? ' · S/N ' + esc(eq.n_serie) : ''}${eq.anio ? ' · ' + esc(eq.anio) : ''}${eq.harting ? ' · Harting: ' + esc(eq.harting) : ''}<br>Ubicación: ${esc(eq.ubicacion_actual || '—')} (${esc(eq.ubicacion_fecha)})</div>`;
+  let ubic = [];
+  if (eq) {
+    // Cambios de ubicación del equipo (los registra la base de datos al dar de alta o cambiar la ubicación)
+    const r = await sb.from('equipo_ubicaciones').select('ubicacion,fecha,created_at').eq('equipo_id', eq.id).order('fecha', { ascending: false }).order('created_at', { ascending: false });
+    ubic = r.data || [];
+  }
+  if (eq) $('bEquipo').innerHTML = `<div class="eqcard"><b>${esc(eq.tipo_equipo)} · ${esc(eq.n_activo)}</b><br>${esc([eq.marca, eq.modelo].filter(Boolean).join(' '))}${eq.n_serie ? ' · S/N ' + esc(eq.n_serie) : ''}${eq.anio ? ' · ' + esc(eq.anio) : ''}${eq.harting ? ' · Harting: ' + esc(eq.harting) : ''}<br>Ubicación: ${esc(eq.ubicacion_actual || '—')} (${esc(eq.ubicacion_fecha)})${historialUbicaciones(ubic)}</div>`;
   $('bExport').classList.toggle('hidden', !data.length);
   render(data, $('resultados'));
 }
